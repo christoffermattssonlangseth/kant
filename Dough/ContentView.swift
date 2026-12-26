@@ -13,14 +13,17 @@ extension Color {
 }
 
 struct ContentView: View {
-    @AppStorage("diameterCm") private var diameterCm: Double = 40
+    @AppStorage("diameterCm") private var diameterCm = DoughSettings.defaultDiameterCm
     @AppStorage("count") private var countValue: Double = 6
     @AppStorage("thickness") private var thicknessRaw: String = Thickness.regular.rawValue
     @AppStorage("glutenFree") private var glutenFree: Bool = false
-    @AppStorage("yeast") private var yeastRaw: String = YeastType.activeDry.rawValue
+    @AppStorage("yeast") private var yeastRaw = DoughSettings.defaultYeast.rawValue
     @AppStorage("tubLitres") private var tubLitres: Double = 0.75
+    @AppStorage("oven") private var oven: Oven = .home
+    @AppStorage("hydrationOverride") private var hydrationOverrideValue = 0.0
 
     @State private var copied = false
+    @State private var batchLabel: BatchLabel?
     @State private var methodOpen = true
     @State private var timers = StepTimers()
 
@@ -28,6 +31,7 @@ struct ContentView: View {
     @ScaledMetric(relativeTo: .title) private var headingSize: CGFloat = 23
     @ScaledMetric(relativeTo: .largeTitle) private var heroNumberSize: CGFloat = 36
     @ScaledMetric(relativeTo: .title2) private var valueSize: CGFloat = 22
+    @ScaledMetric(relativeTo: .caption) private var tubMarkerHeight: CGFloat = 26
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var settings: DoughSettings {
@@ -36,7 +40,9 @@ struct ContentView: View {
             count: Int(countValue),
             thickness: Thickness(rawValue: thicknessRaw) ?? .regular,
             glutenFree: glutenFree,
-            yeast: YeastType(rawValue: yeastRaw) ?? .activeDry
+            yeast: YeastType(rawValue: yeastRaw) ?? DoughSettings.defaultYeast,
+            oven: oven,
+            hydrationOverride: hydrationOverrideValue == 0 ? nil : hydrationOverrideValue
         )
     }
 
@@ -72,9 +78,14 @@ struct ContentView: View {
                     PorcelainRim(diameterCm: diameterCm, count: Int(countValue), valueSize: valueSize)
                         .frame(maxWidth: .infinity)
                 }
-                Slider(value: $diameterCm, in: 25...50, step: 1) { Text("Pizza size") }
-                    .accessibilityValue("\(Int(diameterCm)) centimetres")
-                    .sensoryFeedback(.selection, trigger: Int(diameterCm))
+                VStack(spacing: 0) {
+                    Slider(value: $diameterCm, in: 25...50, step: 1) { Text("Pizza size") }
+                        .accessibilityValue("\(Int(diameterCm)) centimetres")
+                        .sensoryFeedback(.selection, trigger: Int(diameterCm))
+                    if let maxDiameter = DoughCalculator.maxDiameter(settings, tubLitres: tubLitres) {
+                        tubLimitMarker(maxDiameter)
+                    }
+                }
             }
 
             VStack(spacing: 8) {
@@ -87,6 +98,21 @@ struct ContentView: View {
                 ForEach(Thickness.allCases) { Text($0.rawValue).tag($0.rawValue) }
             }
             .pickerStyle(.segmented)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Oven")
+                    Spacer()
+                    Text(oven.temperature)
+                }
+                .font(.subheadline)
+                .foregroundStyle(Color.muted)
+
+                Picker("Oven", selection: $oven) {
+                    ForEach(Oven.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
 
             VStack(spacing: 0) {
                 Toggle("Gluten-free", isOn: $glutenFree)
@@ -105,7 +131,62 @@ struct ContentView: View {
             .font(.system(size: 16))
             .foregroundStyle(Color.ink)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.surface))
+
+            hydrationFineTune
         }
+    }
+
+    private func tubLimitMarker(_ diameter: Int) -> some View {
+        let tubSize = DoughCalculator.fmtLitres(tubLitres)
+        return GeometryReader { geometry in
+            let width = geometry.size.width
+            let inset = min(14, width / 2)
+            let x = inset + (width - 2 * inset) * CGFloat(diameter - 25) / 25
+            let labelWidth = min(112, width)
+            let labelX = min(max(x, labelWidth / 2), width - labelWidth / 2)
+
+            Capsule()
+                .fill(Color.jade)
+                .frame(width: 2, height: 6)
+                .position(x: x, y: 3)
+            Text(tubSize)
+                .font(.caption)
+                .foregroundStyle(Color.jade)
+                .frame(width: labelWidth)
+                .position(x: labelX, y: (tubMarkerHeight + 6) / 2)
+        }
+        .frame(height: tubMarkerHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Maximum for \(tubSize) tubs: \(diameter) centimetres")
+    }
+
+    private var hydrationFineTune: some View {
+        let hydration = DoughCalculator.formula(for: settings).water
+        let formatted = DoughCalculator.fmtPct(hydration)
+
+        return DisclosureGroup("Fine-tune") {
+            VStack(alignment: .leading, spacing: 12) {
+                if glutenFree {
+                    Text("Gluten-free dough uses \(formatted) hydration.")
+                        .foregroundStyle(Color.muted)
+                } else {
+                    Stepper(value: Binding(get: { DoughCalculator.formula(for: settings).water },
+                                           set: { hydrationOverrideValue = $0 }),
+                            in: DoughSettings.hydrationRange,
+                            step: DoughSettings.hydrationIncrement) {
+                        Text("Hydration · \(formatted)")
+                            .monospacedDigit()
+                            .foregroundStyle(Color.ink)
+                    }
+                    if settings.hydrationOverride != nil {
+                        Button("Reset to recipe default") { hydrationOverrideValue = 0 }
+                    }
+                }
+            }
+            .font(.subheadline)
+            .padding(.top, 12)
+        }
+        .font(.subheadline.weight(.semibold))
     }
 
     private func sliderHeader(title: String, value: String) -> some View {
@@ -154,28 +235,42 @@ struct ContentView: View {
 
             ingredientGrid(r)
 
-            HStack(spacing: 12) {
-                Button {
-                    UIPasteboard.general.string = DoughCalculator.recipeText(settings)
-                    copied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
-                } label: {
-                    Label(copied ? "Copied" : "Copy recipe", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .foregroundStyle(Color.onCobalt)
-                        .background(Capsule().fill(Color.cobalt))
-                }
-                .sensoryFeedback(.success, trigger: copied) { _, new in new }
+            VStack(spacing: 6) {
+                let actionLayout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 12))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                actionLayout {
+                    Button {
+                        UIPasteboard.general.string = DoughCalculator.recipeText(settings)
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                    } label: {
+                        Label(copied ? "Copied" : "Copy recipe", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .foregroundStyle(Color.onCobalt)
+                            .background(Capsule().fill(Color.cobalt))
+                    }
+                    .sensoryFeedback(.success, trigger: copied) { _, new in new }
 
-                ShareLink(item: DoughCalculator.recipeText(settings)) {
-                    Label("Share", systemImage: "square.and.arrow.up")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                    ShareLink(item: DoughCalculator.recipeText(settings)) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .foregroundStyle(Color.cobalt)
+                            .background(Capsule().strokeBorder(Color.cobalt, lineWidth: 1.5))
+                    }
+                }
+                Button {
+                    batchLabel = BatchLabel(settings: settings, mixedAt: .now)
+                } label: {
+                    Label("Batch label", systemImage: "tag")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(Color.cobalt)
-                        .background(Capsule().strokeBorder(Color.cobalt, lineWidth: 1.5))
                 }
             }
+            .sheet(item: $batchLabel) { BatchLabelSheet(label: $0) }
         }
         .padding(20)
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.surface))

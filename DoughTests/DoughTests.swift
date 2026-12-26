@@ -4,7 +4,7 @@ import XCTest
 final class DoughTests: XCTestCase {
     /// Matches the web calculator: 6 × 16" regular → 480 g balls, 1705 g flour, 1057 g water.
     func testMatchesWebCalculatorAt16Inch() {
-        let r = DoughCalculator.calculate(DoughSettings(diameterCm: 40.64))
+        let r = DoughCalculator.calculate(DoughSettings(diameterCm: 40.64, yeast: .activeDry))
         XCTAssertEqual(r.ballWeight, 480, accuracy: 1)
         XCTAssertEqual(r.flour, 1705, accuracy: 3)
         XCTAssertEqual(r.water, 1057, accuracy: 2)
@@ -28,7 +28,7 @@ final class DoughTests: XCTestCase {
 final class ContainerTipTests: XCTestCase {
     func testRegular40cmNeedsOneLitre() {
         // 465 g ball → ~443 ml → ×2 ≈ 0.89 L → rounded up to 1 L
-        let tip = DoughCalculator.containerTip(DoughSettings())
+        let tip = DoughCalculator.containerTip(DoughSettings(diameterCm: 40))
         XCTAssertEqual(tip.litresPerBall, 1.0)
         XCTAssertEqual(tip.boxSpacingCm, 15)
     }
@@ -43,7 +43,7 @@ final class ContainerTipTests: XCTestCase {
 final class StepTimerTests: XCTestCase {
     func testRegularMethodHasTimersOnTimedSteps() {
         let steps = DoughCalculator.instructions(DoughSettings())
-        XCTAssertEqual(steps.compactMap(\.timer).map(\.label), ["2 min", "10 min", "1–3 h", "2–4 days", "2–3 h"])
+        XCTAssertEqual(steps.compactMap(\.timer).map(\.label), ["2 min", "10 min", "1–3 h", "2–4 days", "2–3 h", "6 min"])
         XCTAssertEqual(steps.filter(\.isFermentation).count, 1)
     }
 

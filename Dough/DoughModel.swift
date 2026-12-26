@@ -28,6 +28,20 @@ enum YeastType: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+enum Oven: String, CaseIterable, Identifiable, Codable {
+    case home = "Home oven"
+    case pizza = "Pizza oven"
+
+    var id: String { rawValue }
+
+    var temperature: String {
+        switch self {
+        case .home: "250–275 °C"
+        case .pizza: "400 °C+"
+        }
+    }
+}
+
 struct Ingredient: Identifiable, Equatable {
     let name: String
     let note: String?
@@ -37,11 +51,35 @@ struct Ingredient: Identifiable, Equatable {
 }
 
 struct DoughSettings: Equatable, Codable {
-    var diameterCm: Double = 40
+    static let defaultDiameterCm = 36.0
+    static let defaultYeast = YeastType.fresh
+    static let hydrationRange = 55.0...70.0
+    static let hydrationIncrement = 0.5
+
+    var diameterCm: Double = DoughSettings.defaultDiameterCm
     var count: Int = 6
     var thickness: Thickness = .regular
     var glutenFree: Bool = false
-    var yeast: YeastType = .activeDry
+    var yeast: YeastType = DoughSettings.defaultYeast
+    var oven: Oven = .home
+    var hydrationOverride: Double? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case diameterCm, count, thickness, glutenFree, yeast, oven, hydrationOverride
+    }
+}
+
+extension DoughSettings {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        diameterCm = try values.decode(Double.self, forKey: .diameterCm)
+        count = try values.decode(Int.self, forKey: .count)
+        thickness = try values.decode(Thickness.self, forKey: .thickness)
+        glutenFree = try values.decode(Bool.self, forKey: .glutenFree)
+        yeast = try values.decode(YeastType.self, forKey: .yeast)
+        oven = try values.decodeIfPresent(Oven.self, forKey: .oven) ?? .home
+        hydrationOverride = try values.decodeIfPresent(Double.self, forKey: .hydrationOverride)
+    }
 }
 
 struct DoughResult {
@@ -108,6 +146,13 @@ enum DoughCalculator {
             f.yeast = 1.0
             f.oil = 5
             f.psyllium = 4
+        } else if let hydration = s.hydrationOverride {
+            f.water = min(max(hydration, DoughSettings.hydrationRange.lowerBound),
+                          DoughSettings.hydrationRange.upperBound)
+        }
+        if s.oven == .pizza {
+            f.sugar = 0
+            f.oil = 1
         }
         return f
     }
@@ -123,17 +168,21 @@ enum DoughCalculator {
         let flour = total * lossFactor * 100 / sumPct
         func g(_ pct: Double) -> Double { flour * pct / 100 }
 
+        let yeastGrams = g(yeastPct)
+        let yeastNote = s.yeast == .fresh ? freshYeastNote(grams: yeastGrams) : s.yeast.rawValue
         var items: [Ingredient] = [
             s.glutenFree
                 ? Ingredient(name: "GF flour blend", note: "Pizza-style blend", grams: flour, bakersPercent: 100)
-                : Ingredient(name: "Bread flour", note: "12–14 % protein", grams: flour, bakersPercent: 100),
+                : Ingredient(name: "Bread flour", note: "Vetemjöl special / tipo 00, 12–14 % protein", grams: flour, bakersPercent: 100),
             Ingredient(name: "Water", note: s.glutenFree ? "Lukewarm, about 35 °C" : "Cold, under 15 °C",
                        grams: g(f.water), bakersPercent: f.water),
-            Ingredient(name: "Yeast", note: s.yeast.rawValue, grams: g(yeastPct), bakersPercent: yeastPct),
+            Ingredient(name: "Yeast", note: yeastNote, grams: yeastGrams, bakersPercent: yeastPct),
             Ingredient(name: "Salt", note: nil, grams: g(f.salt), bakersPercent: f.salt),
-            Ingredient(name: "Sugar", note: nil, grams: g(f.sugar), bakersPercent: f.sugar),
-            Ingredient(name: "Olive oil", note: nil, grams: g(f.oil), bakersPercent: f.oil),
         ]
+        if f.sugar > 0 {
+            items.append(Ingredient(name: "Sugar", note: nil, grams: g(f.sugar), bakersPercent: f.sugar))
+        }
+        items.append(Ingredient(name: "Olive oil", note: nil, grams: g(f.oil), bakersPercent: f.oil))
         if f.psyllium > 0 {
             items.append(Ingredient(name: "Psyllium husk", note: "Binder", grams: g(f.psyllium), bakersPercent: f.psyllium))
         }
@@ -148,6 +197,34 @@ enum DoughCalculator {
             fermentation: s.glutenFree ? "Rise 1–2 hours" : "Cold ferment 2–4 days",
             label: s.glutenFree ? "Gluten-free dough" : "\(s.thickness.rawValue) dough"
         )
+    }
+
+    private static func freshYeastNote(grams: Double) -> String {
+        let cubeGrams = 50.0
+        let divisions = 16
+        let portions = Int((grams / cubeGrams * Double(divisions)).rounded())
+        guard grams >= cubeGrams / Double(divisions) else {
+            return "Fresh · < 1/16 of a 50 g cube"
+        }
+
+        let wholeCubes = portions / divisions
+        let remainder = portions % divisions
+        guard remainder > 0 else {
+            let unit = wholeCubes == 1 ? "cube" : "cubes"
+            return "Fresh · ≈ \(wholeCubes) × 50 g \(unit)"
+        }
+
+        var numerator = remainder
+        var denominator = divisions
+        while numerator.isMultiple(of: 2) {
+            numerator /= 2
+            denominator /= 2
+        }
+        let fraction = "\(numerator)/\(denominator)"
+        if wholeCubes == 0 {
+            return "Fresh · ≈ \(fraction) of a 50 g cube"
+        }
+        return "Fresh · ≈ \(wholeCubes) \(fraction) × 50 g cubes"
     }
 
     struct ContainerTip: Equatable {
@@ -195,30 +272,31 @@ enum DoughCalculator {
     }
 
     static func fmtLitres(_ l: Double) -> String {
-        l.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(l)) L" : String(format: "%g L", l)
+        "\(l.formatted(.number.precision(.fractionLength(0...2)))) L"
     }
 
     static func instructions(_ s: DoughSettings) -> [MethodStepModel] {
         let yeast = s.yeast.rawValue.lowercased()
         let m = 60.0, h = 3600.0, d = 86400.0
+        let usesSugar = s.oven == .home
         let steps: [(String, StepTimer?, Bool)]
         if s.glutenFree {
             steps = [
                 ("Warm water to about 35 °C", nil, false),
-                ("Mix water + \(yeast) yeast + sugar", nil, false),
+                ("Mix water + \(yeast) yeast" + (usesSugar ? " + sugar" : ""), nil, false),
                 ("Add GF flour, psyllium + olive oil, mix 3 min", StepTimer(min: 3 * m), false),
                 ("Add salt, mix 2 more minutes", StepTimer(min: 2 * m), false),
                 ("Rest 10 min so the psyllium sets", StepTimer(min: 10 * m), false),
                 ("Shape into balls with oiled hands", nil, false),
                 ("Cover, rise 1–2 hours at room temp", StepTimer(min: 1 * h, max: 2 * h), true),
-                ("Press out on parchment, bake hot", nil, false),
+                ("Press out the dough with oiled hands", nil, false),
             ]
         } else {
             steps = [
                 ("Cool water to under 15 °C", nil, false),
                 ("Mix water + \(yeast) yeast", nil, false),
                 ("Add flour + olive oil, mix 2 min", StepTimer(min: 2 * m), false),
-                ("Add sugar and salt on low", nil, false),
+                (usesSugar ? "Add sugar and salt on low" : "Add salt on low", nil, false),
                 ("Mix 10 more minutes", StepTimer(min: 10 * m), false),
                 ("Cover, rest 1–3 hours", StepTimer(min: 1 * h, max: 3 * h), false),
                 ("Shape into balls, seal seam", nil, false),
@@ -227,9 +305,27 @@ enum DoughCalculator {
             ]
         }
         let prefix = s.glutenFree ? "gf" : "reg"
-        return steps.enumerated().map { n, step in
+        let method = steps.enumerated().map { n, step in
             MethodStepModel(id: "\(prefix)-\(n)", number: n + 1, text: step.0, timer: step.1, isFermentation: step.2)
         }
+
+        // The timer prompts a first doneness check, using the start of the bake window.
+        let bake: MethodStepModel
+        switch s.oven {
+        case .home:
+            bake = MethodStepModel(
+                id: "\(prefix)-bake-home", number: method.count + 1,
+                text: "Preheat a steel or stone on the top rack for 45 min at 275 °C (or your oven’s maximum). Bake for 6–8 min.",
+                timer: StepTimer(min: 6 * m), isFermentation: false
+            )
+        case .pizza:
+            bake = MethodStepModel(
+                id: "\(prefix)-bake-pizza", number: method.count + 1,
+                text: "Bake at 430–450 °C for 60–90 s, turning as it bakes.",
+                timer: StepTimer(min: 60), isFermentation: false
+            )
+        }
+        return method + [bake]
     }
 
     static func recipeText(_ s: DoughSettings) -> String {
@@ -258,9 +354,7 @@ enum DoughCalculator {
     }
 
     static func fmtPct(_ p: Double) -> String {
-        let f = NumberFormatter()
-        f.maximumFractionDigits = p < 1 ? 2 : 1
-        f.minimumIntegerDigits = 1
-        return "\(f.string(from: NSNumber(value: p)) ?? "\(p)") %"
+        let digits = p < 1 ? 2 : 1
+        return "\(p.formatted(.number.precision(.fractionLength(0...digits)))) %"
     }
 }
