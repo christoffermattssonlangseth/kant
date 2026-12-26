@@ -56,16 +56,20 @@ final class BakePlanTests: XCTestCase {
         let eat = start.addingTimeInterval(fixed(regular) + 2.5 * d + BakePlan.bakeLead)
         let plan = BakePlan(steps: regular, eatAt: eat, notBefore: start)
         XCTAssertFalse(plan.tooSoon)
-        XCTAssertEqual(plan.fermentation, 2.5 * d, accuracy: 0.001)
+        XCTAssertFalse(plan.shortFerment)
+        // The rest and room-temperature steps drop to their minimums first, so the ferment gets the time they free up.
+        let freed = fixed(regular) - regular.filter { !$0.isFermentation }.reduce(0) { $0 + BakePlan.shortest($1.timer) }
+        XCTAssertEqual(plan.fermentation, 2.5 * d + freed, accuracy: 0.001)
         XCTAssertEqual(plan.mixAt.timeIntervalSince(start), 0, accuracy: 0.001)
     }
 
     func testTooSoonFallsBackToEarliestPizzaTime() {
         let start = date(20, 9)
-        let plan = BakePlan(steps: regular, eatAt: date(21, 18), notBefore: start)
+        let plan = BakePlan(steps: regular, eatAt: date(21, 9), notBefore: start)
         XCTAssertTrue(plan.tooSoon)
-        XCTAssertEqual(plan.fermentation, 2 * d)
-        XCTAssertEqual(plan.earliestEat, start.addingTimeInterval(fixed(regular) + 2 * d + BakePlan.bakeLead))
+        XCTAssertEqual(plan.fermentation, BakePlan.coldFermentFloor)
+        let fixedMin = regular.filter { !$0.isFermentation }.reduce(0) { $0 + BakePlan.shortest($1.timer) }
+        XCTAssertEqual(plan.earliestEat, start.addingTimeInterval(fixedMin + BakePlan.coldFermentFloor + BakePlan.bakeLead))
         XCTAssertEqual(plan.effectiveEatAt, plan.earliestEat)
         XCTAssertEqual(plan.mixAt.timeIntervalSince(start), 0, accuracy: 0.001)
     }
@@ -284,5 +288,25 @@ final class BarAndKeepAwakeTests: XCTestCase {
         XCTAssertEqual(KeepAwake.until([two, rest], now: now.addingTimeInterval(1 * m)), two.readyAt)
         XCTAssertNil(KeepAwake.until([two, ten, rest], now: now.addingTimeInterval(10 * m)))
         XCTAssertNotNil(KeepAwake.until([timer("d", start: now, ready: 15 * m)], now: now))
+    }
+
+    func testFortySevenHoursIsEnoughForARegularBatch() {
+        // Batch started Sat 26 Dec 18:00, pizza Mon 28 Dec 17:00: ~47 h. Shorter than the ideal 3 days, but fine.
+        let steps = Batch(settings: DoughSettings(), startedAt: date(26, 18)).steps
+        let plan = BakePlan(steps: steps, eatAt: date(28, 17), notBefore: date(26, 18))
+        XCTAssertFalse(plan.tooSoon)
+        XCTAssertTrue(plan.shortFerment)
+        XCTAssertGreaterThan(plan.fermentation, 40 * 3600)
+        XCTAssertLessThan(plan.fermentation, 2 * 86400)
+        XCTAssertGreaterThanOrEqual(plan.mixAt, date(26, 18))
+    }
+
+    func testCold24HourFloor() {
+        let steps = Batch(settings: DoughSettings(), startedAt: date(26, 18)).steps
+        let tooShort = BakePlan(steps: steps, eatAt: date(27, 18), notBefore: date(26, 18))
+        XCTAssertTrue(tooShort.tooSoon, "under a day in the fridge is not scheduled")
+        let ok = BakePlan(steps: steps, eatAt: tooShort.earliestEat, notBefore: date(26, 18))
+        XCTAssertFalse(ok.tooSoon)
+        XCTAssertEqual(ok.fermentation, BakePlan.coldFermentFloor, accuracy: 1)
     }
 }

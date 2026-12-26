@@ -266,7 +266,30 @@ struct BatchBanner: View {
                 pill("Use \(plan.earliestEat.planShort)", filled: true) {
                     withAnimation(.snappy) { setEatAt(plan.earliestEat) }
                 }
-            } else if batch.alertsScheduled {
+            } else {
+                if plan.shortFerment {
+                    Label("Shorter ferment than the recipe's 2–4 days (\(Self.duration(plan.fermentation)) in the fridge). It works; the flavour is milder.",
+                          systemImage: "info.circle.fill")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color.muted)
+                }
+                planActions
+            }
+        } else {
+            planButton(now: now)
+        }
+    }
+
+    private static func duration(_ t: TimeInterval) -> String {
+        let f = DateComponentsFormatter()
+        f.allowedUnits = [.day, .hour]
+        f.unitsStyle = .short
+        return f.string(from: t) ?? ""
+    }
+
+    @ViewBuilder
+    private var planActions: some View {
+            if batch.alertsScheduled {
                 HStack {
                     Label("Alerts are set", systemImage: "bell.fill")
                         .font(.system(size: 13, weight: .semibold))
@@ -277,7 +300,9 @@ struct BatchBanner: View {
             } else {
                 pill("Review times and set alerts", filled: true) { showPlan = true }
             }
-        } else {
+    }
+
+    private func planButton(now: Date) -> some View {
             Button {
                 withAnimation(.snappy) { setEatAt(BakePlan.suggestedEatAt(batch.steps, from: now)) }
             } label: {
@@ -288,7 +313,6 @@ struct BatchBanner: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-        }
     }
 
     private func pill(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {

@@ -77,8 +77,10 @@ struct LastBake: Codable, Equatable {
 // MARK: - Plan from pizza time
 
 /// Works backwards from the time the pizza should be eaten to clock times for the method.
-/// Ranges use their midpoint (3 days for a 2–4 day cold ferment). If there is not enough time
-/// for that, the fermentation shrinks towards its minimum; below the minimum the plan is `tooSoon`.
+/// Ranges use their midpoint (3 days for a 2–4 day cold ferment). If there is not enough time, the
+/// other ranged steps drop to their minimums first, then the ferment shrinks: below its recommended
+/// minimum the plan is `shortFerment` (allowed, milder flavour); only below a hard floor (24 h cold,
+/// the recipe minimum for a room-temperature rise) is the plan `tooSoon`.
 struct BakePlan: Equatable {
     struct Milestone: Identifiable, Equatable {
         enum Kind: String, CaseIterable { case mix, chill, takeOut, bake }
@@ -95,11 +97,15 @@ struct BakePlan: Equatable {
     static let bakeLead: TimeInterval = 30 * 60
     /// Allowance for a step without a timer.
     static let handsOn: TimeInterval = 5 * 60
+    /// Shortest cold ferment the planner will schedule. Below the recipe's 2 days it still works, just milder.
+    static let coldFermentFloor: TimeInterval = 24 * 3600
 
     let eatAt: Date
     /// The earliest possible pizza time if the batch starts at `notBefore` and ferments for the minimum.
     let earliestEat: Date
     let tooSoon: Bool
+    /// The ferment is shorter than the recipe recommends, but long enough to work.
+    let shortFerment: Bool
     /// Planned fermentation length.
     let fermentation: TimeInterval
     /// Planned start of every step, by step id.
@@ -114,6 +120,10 @@ struct BakePlan: Equatable {
     /// Times to print on the method rail, by step id.
     var railTimes: [String: Date] {
         Dictionary(milestones.compactMap { m in m.stepID.map { ($0, m.date) } }, uniquingKeysWith: { a, _ in a })
+    }
+
+    static func shortest(_ timer: StepTimer?) -> TimeInterval {
+        timer?.min ?? handsOn
     }
 
     static func ideal(_ timer: StepTimer?) -> TimeInterval {
@@ -139,20 +149,28 @@ struct BakePlan: Equatable {
         let fermentTimer = fermentIndex.flatMap { steps[$0].timer }
         let fIdeal = fermentIndex == nil ? 0 : Self.ideal(fermentTimer)
         let fMin = fermentIndex == nil ? 0 : (fermentTimer?.min ?? fIdeal)
-        let fixed = steps.enumerated().reduce(0.0) { $0 + ($1.offset == fermentIndex ? 0 : Self.ideal($1.element.timer)) }
+        let cold = (fermentTimer?.min ?? 0) >= 86400
+        let fFloor = cold ? min(fMin, Self.coldFermentFloor) : fMin
+        func fixed(_ length: (StepTimer?) -> TimeInterval) -> TimeInterval {
+            steps.enumerated().reduce(0.0) { $0 + ($1.offset == fermentIndex ? 0 : length($1.element.timer)) }
+        }
+        let fixedIdeal = fixed(Self.ideal), fixedMin = fixed(Self.shortest)
+        let window = eatAt.timeIntervalSince(notBefore) - Self.bakeLead
 
-        // Time left for fermenting if mixing starts at the earliest moment.
-        let available = eatAt.timeIntervalSince(notBefore) - Self.bakeLead - fixed
-        let tooSoon = available < fMin
-        let ferment = available >= fIdeal ? fIdeal : max(available, fMin)
-        let earliest = notBefore.addingTimeInterval(fixed + fMin + Self.bakeLead)
+        // Ideal everything if it fits; otherwise shorten the other steps first, then the ferment.
+        let useIdealSteps = window - fixedIdeal >= fIdeal
+        let fixedUsed = useIdealSteps ? fixedIdeal : fixedMin
+        let available = window - fixedUsed
+        let tooSoon = available < fFloor
+        let ferment = min(fIdeal, max(available, fFloor))
+        let earliest = notBefore.addingTimeInterval(fixedMin + fFloor + Self.bakeLead)
         let effective = tooSoon ? earliest : eatAt
 
-        var cursor = effective.addingTimeInterval(-Self.bakeLead - fixed - ferment)
+        var cursor = effective.addingTimeInterval(-Self.bakeLead - fixedUsed - ferment)
         var starts: [String: Date] = [:]
         for (n, step) in steps.enumerated() {
             starts[step.id] = cursor
-            cursor += n == fermentIndex ? ferment : Self.ideal(step.timer)
+            cursor += n == fermentIndex ? ferment : (useIdealSteps ? Self.ideal(step.timer) : Self.shortest(step.timer))
         }
 
         let eatText = effective.planShort
@@ -162,7 +180,6 @@ struct BakePlan: Equatable {
                                 body: "Mix the dough now for pizza at \(eatText).", date: at, stepID: first.id))
         }
         if let i = fermentIndex, let at = starts[steps[i].id] {
-            let cold = (fermentTimer?.min ?? 0) >= 86400
             ms.append(Milestone(kind: .chill, title: cold ? "Ball and chill" : "Shape and rise",
                                 body: cold ? "Shape the balls and get them into the fridge." : "Shape the balls, cover and let them rise.",
                                 date: at, stepID: steps[i].id))
@@ -180,6 +197,7 @@ struct BakePlan: Equatable {
         self.eatAt = eatAt
         self.earliestEat = earliest
         self.tooSoon = tooSoon
+        self.shortFerment = !tooSoon && ferment < fMin
         self.fermentation = ferment
         self.stepStarts = starts
         self.milestones = ms
