@@ -34,18 +34,33 @@ enum Oven: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
-    var temperature: String {
+    /// The owner's oven maximum when none is set: a home oven with a pizza setting reaches 300 °C.
+    var defaultMaxC: Int {
         switch self {
-        case .home: "up to 300 °C"
-        case .pizza: "400 °C+"
+        case .home: 300
+        case .pizza: 450
         }
     }
 
-    /// Compact form for the segmented picker.
-    var shortTemperature: String {
+    /// What can be set in Settings, in 10 °C steps.
+    var maxCRange: ClosedRange<Int> {
         switch self {
-        case .home: "300°"
-        case .pizza: "400°+"
+        case .home: 220...320
+        case .pizza: 350...500
+        }
+    }
+
+    /// Bake window in seconds for a given oven temperature, hotter is faster.
+    func bakeWindow(atC c: Int) -> ClosedRange<TimeInterval> {
+        switch self {
+        case .home:
+            if c >= 290 { return 300...420 }   // 5–7 min
+            if c >= 260 { return 360...480 }   // 6–8 min
+            return 480...600                   // 8–10 min
+        case .pizza:
+            if c >= 450 { return 60...90 }
+            if c >= 400 { return 90...120 }
+            return 120...180
         }
     }
 }
@@ -71,17 +86,22 @@ struct DoughSettings: Equatable, Codable {
     var yeast: YeastType = DoughSettings.defaultYeast
     var oven: Oven = .home
     var hydrationOverride: Double? = nil
+    /// The oven's maximum temperature in °C; nil means the oven's default.
+    var ovenMaxC: Int? = nil
+
+    var ovenC: Int { ovenMaxC ?? oven.defaultMaxC }
 
     private enum CodingKeys: String, CodingKey {
-        case diameterCm, count, thickness, glutenFree, yeast, oven, hydrationOverride
+        case diameterCm, count, thickness, glutenFree, yeast, oven, hydrationOverride, ovenMaxC
     }
 
     init(diameterCm: Double = DoughSettings.defaultDiameterCm, count: Int = 6, thickness: Thickness = .regular,
          glutenFree: Bool = false, yeast: YeastType = DoughSettings.defaultYeast, oven: Oven = .home,
-         hydrationOverride: Double? = nil) {
+         hydrationOverride: Double? = nil, ovenMaxC: Int? = nil) {
         self.diameterCm = diameterCm; self.count = count; self.thickness = thickness
         self.glutenFree = glutenFree; self.yeast = yeast; self.oven = oven
         self.hydrationOverride = hydrationOverride
+        self.ovenMaxC = ovenMaxC
     }
 
     /// Tolerant decoding: a saved batch or last bake from an older version keeps working when fields are added.
@@ -95,6 +115,7 @@ struct DoughSettings: Equatable, Codable {
         yeast = try c.decodeIfPresent(YeastType.self, forKey: .yeast) ?? d.yeast
         oven = try c.decodeIfPresent(Oven.self, forKey: .oven) ?? d.oven
         hydrationOverride = try c.decodeIfPresent(Double.self, forKey: .hydrationOverride)
+        ovenMaxC = try c.decodeIfPresent(Int.self, forKey: .ovenMaxC)
     }
 }
 
@@ -326,21 +347,21 @@ enum DoughCalculator {
         }
 
         // The timer prompts a first doneness check, using the start of the bake window.
-        let bake: MethodStepModel
+        let window = s.oven.bakeWindow(atC: s.ovenC)
+        func span(_ w: ClosedRange<TimeInterval>) -> String {
+            w.upperBound <= 180 ? "\(Int(w.lowerBound))–\(Int(w.upperBound)) s" : "\(Int(w.lowerBound / 60))–\(Int(w.upperBound / 60)) min"
+        }
+        let text: String
         switch s.oven {
         case .home:
-            bake = MethodStepModel(
-                id: "\(prefix)-bake-home", number: method.count + 1,
-                text: "Pizza setting at 300 °C: preheat a steel or stone on the top rack for 45 min. Bake for 5–7 min.",
-                timer: StepTimer(min: 5 * m), isFermentation: false
-            )
+            text = "Heat the oven to \(s.ovenC) °C (pizza setting) with a steel or stone on the top rack for 45 min. Bake for \(span(window))."
         case .pizza:
-            bake = MethodStepModel(
-                id: "\(prefix)-bake-pizza", number: method.count + 1,
-                text: "Bake at 430–450 °C for 60–90 s, turning as it bakes.",
-                timer: StepTimer(min: 60), isFermentation: false
-            )
+            text = "Bake at \(s.ovenC) °C for \(span(window)), turning as it bakes."
         }
+        let bake = MethodStepModel(
+            id: "\(prefix)-bake-\(s.oven == .home ? "home" : "pizza")", number: method.count + 1,
+            text: text, timer: StepTimer(min: window.lowerBound), isFermentation: false
+        )
         return method + [bake]
     }
 

@@ -37,8 +37,10 @@ final class OvenRecipeTests: XCTestCase {
             let homeSteps = DoughCalculator.instructions(settings)
             let homeBake = try XCTUnwrap(homeSteps.last)
             XCTAssertEqual(homeBake.number, homeSteps.count)
-            XCTAssertEqual(homeBake.timer, StepTimer(min: 360))
-            XCTAssertTrue(homeBake.text.contains("6–8 min"))
+            // Default home oven: pizza setting at 300 °C.
+            XCTAssertEqual(homeBake.timer, StepTimer(min: 300))
+            XCTAssertTrue(homeBake.text.contains("300 °C"))
+            XCTAssertTrue(homeBake.text.contains("5–7 min"))
             XCTAssertFalse(homeBake.isFermentation)
 
             settings.oven = .pizza
@@ -110,5 +112,15 @@ final class OvenRecipeTests: XCTestCase {
         XCTAssertEqual(image.scale, 3)
         XCTAssertEqual(image.cgImage?.width, 1020)
         XCTAssertNotNil(image.pngData())
+    }
+
+    func testOvenTemperatureSetsTheBakeTime() throws {
+        var s = DoughSettings(ovenMaxC: 250)
+        XCTAssertTrue(try XCTUnwrap(DoughCalculator.instructions(s).last).text.contains("8–10 min"))
+        s.ovenMaxC = 270
+        XCTAssertEqual(try XCTUnwrap(DoughCalculator.instructions(s).last).timer, StepTimer(min: 360))
+        s.oven = .pizza; s.ovenMaxC = nil
+        XCTAssertEqual(s.ovenC, 450)
+        XCTAssertTrue(try XCTUnwrap(DoughCalculator.instructions(s).last).text.contains("450 °C"))
     }
 }

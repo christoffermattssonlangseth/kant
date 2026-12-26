@@ -13,7 +13,8 @@
 
 ## What it does
 
-- **Dough calculator**: choose pizza size (25–50 cm), count, thickness, oven, yeast and gluten-free, and get exact gram weights with baker's percentages.
+- **Dough calculator**: choose pizza size (25–50 cm), count, thickness and gluten-free, and get exact gram weights with baker's percentages.
+- **Kitchen settings**: oven type and its max temperature (sets the bake time), yeast type, hydration and tub size live behind the gear, out of the way.
 - **Fits your tubs**: tells you whether each dough ball fits your proofing tubs (0.5–1.5 L) and offers the largest pizza size that does.
 - **Batch mode**: freezes the recipe when you start mixing, with checklists for ingredients and steps and a bottom bar showing what's next.
 - **Plan from pizza time**: pick when you want to eat and Kant works backwards to when to mix, chill and take the dough out, with notifications you confirm first.

@@ -21,6 +21,8 @@ struct ContentView: View {
     @AppStorage("tubLitres") private var tubLitres: Double = 0.75
     @AppStorage("oven") private var oven: Oven = .home
     @AppStorage("hydrationOverride") private var hydrationOverrideValue = 0.0
+    @AppStorage("ovenMaxC") private var ovenMaxC = 0
+    @State private var showSettings = false
 
     @State private var copied = false
     @State private var batchLabel: BatchLabel?
@@ -44,7 +46,8 @@ struct ContentView: View {
             glutenFree: glutenFree,
             yeast: YeastType(rawValue: yeastRaw) ?? DoughSettings.defaultYeast,
             oven: oven,
-            hydrationOverride: hydrationOverrideValue == 0 ? nil : hydrationOverrideValue
+            hydrationOverride: hydrationOverrideValue == 0 ? nil : hydrationOverrideValue,
+            ovenMaxC: ovenMaxC == 0 ? nil : ovenMaxC
         )
     }
 
@@ -61,6 +64,7 @@ struct ContentView: View {
         yeastRaw = s.yeast.rawValue
         oven = s.oven
         hydrationOverrideValue = s.hydrationOverride ?? 0
+        ovenMaxC = s.ovenMaxC ?? 0
     }
 
     var body: some View {
@@ -102,9 +106,20 @@ struct ContentView: View {
 
     private var doughSection: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Kant")
-                .font(.system(size: wordmarkSize * 0.8, weight: .semibold, design: .serif))
-                .foregroundStyle(Color.ink)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Kant")
+                    .font(.system(size: wordmarkSize * 0.8, weight: .semibold, design: .serif))
+                    .foregroundStyle(Color.ink)
+                Spacer()
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(Color.cobalt)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Settings")
+            }
 
             // The rim sits beside the two sliders it reflects: its size follows the pizza size, its marks the count.
             HStack(alignment: .center, spacing: 16) {
@@ -131,38 +146,47 @@ struct ContentView: View {
                 }
             }
 
-            VStack(spacing: 8) {
-                Picker("Thickness", selection: $thicknessRaw) {
-                    ForEach(Thickness.allCases) { Text($0.rawValue).tag($0.rawValue) }
-                }
-                Picker("Oven", selection: $oven) {
-                    ForEach(Oven.allCases) { Text("\($0.rawValue) · \($0.shortTemperature)").tag($0) }
-                }
+            Picker("Thickness", selection: $thicknessRaw) {
+                ForEach(Thickness.allCases) { Text($0.rawValue).tag($0.rawValue) }
             }
             .pickerStyle(.segmented)
 
-            // Gluten-free, yeast and hydration in one card.
             VStack(spacing: 0) {
                 Toggle("Gluten-free", isOn: $glutenFree)
                     .padding(.horizontal, 14).padding(.vertical, 7)
                 Divider().padding(.leading, 14)
-                HStack {
-                    Text("Yeast")
-                    Spacer()
-                    Picker("Yeast", selection: $yeastRaw) {
-                        ForEach(YeastType.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                // Kitchen settings at a glance; tap to change them.
+                Button { showSettings = true } label: {
+                    HStack(spacing: 6) {
+                        Text(kitchenSummary)
+                            .font(.system(size: 14))
+                            .foregroundStyle(Color.muted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.muted.opacity(0.7))
                     }
-                    .labelsHidden()
+                    .padding(.horizontal, 14).padding(.vertical, 11)
+                    .contentShape(Rectangle())
                 }
-                .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 1)
-                Divider().padding(.leading, 14)
-                hydrationRow
-                    .padding(.horizontal, 14).padding(.vertical, 6)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Kitchen settings: \(kitchenSummary)")
             }
             .font(.system(size: 16))
             .foregroundStyle(Color.ink)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.surface))
+            .sheet(isPresented: $showSettings) {
+                SettingsView(settings: settings)
+                    .presentationDetents([.medium, .large])
+            }
         }
+    }
+
+    private var kitchenSummary: String {
+        let s = settings
+        return "\(s.oven == .home ? "Home" : "Pizza oven") \(s.ovenC)° · \(s.yeast.rawValue) yeast · \(DoughCalculator.fmtPct(DoughCalculator.formula(for: s).water)) · \(DoughCalculator.fmtLitres(tubLitres)) tubs"
     }
 
     private func tubLimitMarker(_ diameter: Int) -> some View {
@@ -187,31 +211,6 @@ struct ContentView: View {
         .frame(height: tubMarkerHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Maximum for \(tubSize) tubs: \(diameter) centimetres")
-    }
-
-    private var hydrationRow: some View {
-        let hydration = DoughCalculator.formula(for: settings).water
-        let formatted = DoughCalculator.fmtPct(hydration)
-
-        return HStack {
-            Text("Hydration")
-            if settings.hydrationOverride != nil && !glutenFree {
-                Button("Reset") { hydrationOverrideValue = 0 }
-                    .font(.system(size: 13, weight: .semibold))
-                    .buttonStyle(.borderless)
-            }
-            Spacer()
-            if glutenFree {
-                Text(formatted).monospacedDigit().foregroundStyle(Color.muted)
-            } else {
-                Text(formatted).monospacedDigit().foregroundStyle(Color.ink)
-                Stepper("Hydration", value: Binding(get: { DoughCalculator.formula(for: settings).water },
-                                                    set: { hydrationOverrideValue = $0 }),
-                        in: DoughSettings.hydrationRange,
-                        step: DoughSettings.hydrationIncrement)
-                    .labelsHidden()
-            }
-        }
     }
 
     private func sliderHeader(title: String, value: String) -> some View {
