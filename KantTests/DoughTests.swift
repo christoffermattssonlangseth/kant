@@ -1,5 +1,5 @@
 import XCTest
-@testable import Dough
+@testable import Kant
 
 final class DoughTests: XCTestCase {
     /// Matches the web calculator: 6 × 16" regular → 480 g balls, 1705 g flour, 1057 g water.

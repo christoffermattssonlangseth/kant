@@ -42,7 +42,7 @@ struct BatchLabelSheet: View {
                             .scaledToFit()
                             .frame(maxWidth: 360)
                             .accessibilityHidden(true)
-                        ShareLink(item: artwork, preview: SharePreview("Dough batch label", image: artwork)) {
+                        ShareLink(item: artwork, preview: SharePreview("Kant batch label", image: artwork)) {
                             Label("Share label", systemImage: "square.and.arrow.up")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 22)
@@ -95,7 +95,7 @@ private struct BatchLabelArtwork: View {
                         .padding(5)
                 }
                 .frame(width: 32, height: 32)
-                Text("Dough")
+                Text("Kant")
                     .font(.system(size: 30, weight: .semibold, design: .serif))
             }
 

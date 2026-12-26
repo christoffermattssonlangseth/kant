@@ -1,5 +1,5 @@
 import XCTest
-@testable import Dough
+@testable import Kant
 
 final class OvenRecipeTests: XCTestCase {
     func testSwedishDefaultsFitTheOwnersTub() {

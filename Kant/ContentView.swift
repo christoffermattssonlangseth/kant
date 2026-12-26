@@ -101,7 +101,7 @@ struct ContentView: View {
 
     private var doughSection: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("Dough")
+            Text("Kant")
                 .font(.system(size: wordmarkSize, weight: .semibold, design: .serif))
                 .foregroundStyle(Color.ink)
 

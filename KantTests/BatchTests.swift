@@ -1,5 +1,5 @@
 import XCTest
-@testable import Dough
+@testable import Kant
 
 private let utc: Calendar = {
     var c = Calendar(identifier: .gregorian)
