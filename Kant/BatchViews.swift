@@ -214,10 +214,10 @@ struct BatchBanner: View {
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.jade.opacity(0.3)))
         .tint(.jade)
         .sheet(isPresented: $showEnd) {
-            EndBatchSheet { note, keep in
+            EndBatchSheet { draft in
                 PlanAlerts.cancel()
                 for id in Array(timers.running.keys) { timers.cancel(id) }
-                withAnimation(.snappy) { store.end(note: note, keep: keep) }
+                withAnimation(.snappy) { store.end(draft: draft) }
             }
         }
         .sheet(isPresented: $showPlan) {
@@ -421,106 +421,62 @@ struct PlanConfirmSheet: View {
     }
 }
 
-/// End batch: an optional note, then keep it as the last bake or throw it away.
+/// End batch: "How did it go?" (rating, tags, note, photo), then save it to the journal or throw it away.
 struct EndBatchSheet: View {
-    /// (note, keep as last bake)
-    let onEnd: (String, Bool) -> Void
+    /// The filled-in form to save to the journal, or nil to discard the batch.
+    let onEnd: (BakeDraft?) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var note = ""
+    @State private var draft = BakeDraft()
+    @State private var confirmDiscard = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("End batch")
-                    .font(.system(size: 26, weight: .semibold, design: .serif))
-                    .foregroundStyle(Color.ink)
-                Text("Timers and alerts for this batch are cleared. The recipe is kept as your last bake.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color.muted)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("How did it go?")
+                        .font(.system(size: 26, weight: .semibold, design: .serif))
+                        .foregroundStyle(Color.ink)
+                    Text("Ending the batch clears its timers and alerts. The recipe and your notes go into the bake journal.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.muted)
+                }
 
-            TextField("A note for next time (optional)", text: $note, axis: .vertical)
-                .lineLimit(2...4)
-                .font(.system(size: 16))
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.surface))
+                BakeReviewForm(draft: $draft)
 
-            VStack(spacing: 10) {
-                Button {
-                    onEnd(note, true)
-                    dismiss()
-                } label: {
-                    Text("End and save as last bake")
+                VStack(spacing: 10) {
+                    Button {
+                        onEnd(draft)
+                        dismiss()
+                    } label: {
+                        Text("End and save to journal")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .foregroundStyle(Color.surface)
+                            .background(Capsule().fill(Color.jade))
+                    }
+                    Button("Discard this batch", role: .destructive) { confirmDiscard = true }
                         .font(.system(size: 16, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .foregroundStyle(Color.surface)
-                        .background(Capsule().fill(Color.jade))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                    Button("Keep going") { dismiss() }
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(Color.muted)
                 }
-                Button("Discard this batch", role: .destructive) {
-                    onEnd("", false)
-                    dismiss()
-                }
-                .font(.system(size: 16, weight: .semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                Button("Keep going") { dismiss() }
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .foregroundStyle(Color.muted)
             }
-            Spacer(minLength: 0)
+            .padding(24)
         }
-        .padding(24)
-        .presentationDetents([.medium])
+        .scrollDismissesKeyboard(.interactively)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
         .presentationBackground(Color.bg)
-    }
-}
-
-// MARK: - Last bake
-
-struct LastBakeRow: View {
-    let bake: LastBake
-    let makeAgain: () -> Void
-    @State private var loaded = 0
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Last bake · \(bake.date.formatted(.dateTime.day().month()))")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.muted)
-                Text(summary)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.ink)
-                if !bake.note.isEmpty {
-                    Text("“\(bake.note)”")
-                        .font(.system(size: 15, design: .serif))
-                        .italic()
-                        .foregroundStyle(Color.ink.opacity(0.8))
-                }
+        .confirmationDialog("Discard this batch without saving it to the journal?",
+                            isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Discard batch", role: .destructive) {
+                onEnd(nil)
+                dismiss()
             }
-            Spacer(minLength: 8)
-            Button {
-                loaded += 1
-                withAnimation(.snappy) { makeAgain() }
-            } label: {
-                Text("Make again")
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .foregroundStyle(Color.cobalt)
-                    .background(Capsule().strokeBorder(Color.cobalt, lineWidth: 1.5))
-            }
-            .buttonStyle(.plain)
-            .sensoryFeedback(.selection, trigger: loaded)
-            .accessibilityHint("Loads these settings into the calculator")
         }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.surface))
-    }
-
-    private var summary: String {
-        let s = bake.settings
-        return "\(s.count) × \(Int(s.diameterCm)) cm · \(DoughCalculator.calculate(s).label.lowercased())"
     }
 }
 

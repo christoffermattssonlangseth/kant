@@ -20,7 +20,7 @@
 - **Plan from pizza time**: pick when you want to eat and Kant works backwards to when to mix, chill and take the dough out, with notifications you confirm first.
 - **Step timers**: countdowns on every timed step that keep running when the app is closed.
 - **Fridge label**: a shareable, printable label with mix date, ball weight and "bake by".
-- **Last bake**: keep a note on your last batch and make it again with one tap.
+- **Bake journal**: rate each bake, tag it ("Perfect crust", "Too sticky"…), add a note and a photo, and make any of them again with one tap.
 
 The look is *Porcelain & Ink*: cobalt on warm porcelain, jade for fermentation, serif headings, with full dark mode.
 

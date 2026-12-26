@@ -69,7 +69,7 @@ struct Batch: Codable, Equatable {
     }
 }
 
-/// The one bake we remember, for "Make again".
+/// The single remembered bake of earlier versions. Only read, to migrate it into the journal.
 struct LastBake: Codable, Equatable {
     var settings: DoughSettings
     var note: String
@@ -208,28 +208,65 @@ struct BakePlan: Equatable {
 
 // MARK: - Store
 
-/// The live batch and the last bake, kept as one JSON value in UserDefaults.
+/// The live batch and the bake journal, kept as one JSON value in UserDefaults (photos are files, see `PhotoStore`).
 @Observable
 final class BatchStore {
     private struct Saved: Codable {
         var batch: Batch?
-        var lastBake: LastBake?
+        var journal: [BakeEntry] = []
+        /// True when the journal was built from an older version's single `lastBake`.
+        var migrated = false
+
+        private enum CodingKeys: String, CodingKey { case batch, journal, lastBake }
+
+        init(batch: Batch?, journal: [BakeEntry]) {
+            self.batch = batch
+            self.journal = journal
+        }
+
+        /// Tolerant: a batch or entry that no longer decodes is dropped on its own, not with everything else.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            batch = try? c.decodeIfPresent(Batch.self, forKey: .batch)
+            if c.contains(.journal) {
+                journal = ((try? c.decode([Lossy<BakeEntry>].self, forKey: .journal)) ?? []).compactMap(\.value)
+            } else if let old = try? c.decodeIfPresent(LastBake.self, forKey: .lastBake) {
+                journal = [BakeEntry(date: old.date, settings: old.settings, note: old.note)]
+                migrated = true
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(batch, forKey: .batch)
+            try c.encode(journal, forKey: .journal)
+        }
     }
 
     private(set) var batch: Batch?
-    private(set) var lastBake: LastBake?
+    /// Finished bakes, newest first.
+    private(set) var journal: [BakeEntry] = []
+    /// The newest journal entry.
+    var lastBake: BakeEntry? { journal.first }
 
+    @ObservationIgnored let photos: PhotoStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let key: String
 
-    init(defaults: UserDefaults = .standard, key: String = "batchStore") {
+    init(defaults: UserDefaults = .standard, key: String = "batchStore", photos: PhotoStore = .shared) {
         self.defaults = defaults
         self.key = key
+        self.photos = photos
         if let data = defaults.data(forKey: key),
            let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             batch = saved.batch
-            lastBake = saved.lastBake
+            journal = Self.sorted(saved.journal)
+            if saved.migrated { save() }
         }
+    }
+
+    private static func sorted(_ entries: [BakeEntry]) -> [BakeEntry] {
+        entries.sorted { $0.date > $1.date }
     }
 
     func start(_ settings: DoughSettings, now: Date = Date()) {
@@ -263,20 +300,68 @@ final class BatchStore {
         save()
     }
 
-    /// Ends the live batch. With `keep`, it replaces the last bake (there is only ever one).
-    func end(note: String, keep: Bool, now: Date = Date()) {
-        guard let batch else { return }
+    /// Ends the live batch. With `keep`, it is written to the journal and the new entry is returned.
+    @discardableResult
+    func end(note: String = "", rating: Int? = nil, tags: [String] = [], photo: String? = nil,
+             keep: Bool, now: Date = Date()) -> BakeEntry? {
+        guard let batch else { return nil }
+        var entry: BakeEntry?
         if keep {
-            lastBake = LastBake(settings: batch.settings,
-                                note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-                                date: now)
+            let new = BakeEntry(date: now, settings: batch.settings, rating: rating, note: note, tags: tags, photo: photo)
+            journal = Self.sorted(journal + [new])
+            entry = new
         }
         self.batch = nil
+        save()
+        return entry
+    }
+
+    /// Ends the live batch from the "How did it go?" form; nil discards it.
+    @discardableResult
+    func end(draft: BakeDraft?, now: Date = Date()) -> BakeEntry? {
+        guard batch != nil else { return nil }
+        guard let draft else { return end(keep: false, now: now) }
+        let photo = draft.newImage.flatMap { photos.save($0) }
+        return end(note: draft.note, rating: draft.rating, tags: draft.tags, photo: photo, keep: true, now: now)
+    }
+
+    // MARK: Journal
+
+    func entry(_ id: UUID) -> BakeEntry? { journal.first { $0.id == id } }
+
+    func add(_ entry: BakeEntry) {
+        journal = Self.sorted(journal.filter { $0.id != entry.id } + [entry])
+        save()
+    }
+
+    /// Replaces the entry with the same id. A photo it no longer uses is removed from disk.
+    func update(_ entry: BakeEntry) {
+        guard let i = journal.firstIndex(where: { $0.id == entry.id }) else { return }
+        if let old = journal[i].photo, old != entry.photo { photos.delete(old) }
+        journal[i] = entry
+        journal = Self.sorted(journal)
+        save()
+    }
+
+    /// Applies an edited form to an entry, storing a newly picked photo.
+    func update(_ id: UUID, with draft: BakeDraft) {
+        guard var entry = entry(id) else { return }
+        entry.rating = BakeEntry.validRating(draft.rating)
+        entry.tags = draft.tags
+        entry.note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        entry.photo = draft.newImage.flatMap { photos.save($0) } ?? draft.photo
+        update(entry)
+    }
+
+    func delete(_ id: UUID) {
+        guard let i = journal.firstIndex(where: { $0.id == id }) else { return }
+        if let photo = journal[i].photo { photos.delete(photo) }
+        journal.remove(at: i)
         save()
     }
 
     private func save() {
-        if let data = try? JSONEncoder().encode(Saved(batch: batch, lastBake: lastBake)) {
+        if let data = try? JSONEncoder().encode(Saved(batch: batch, journal: journal)) {
             defaults.set(data, forKey: key)
         }
     }
