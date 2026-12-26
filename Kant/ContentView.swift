@@ -67,7 +67,7 @@ struct ContentView: View {
         let result = DoughCalculator.calculate(shown)
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 36) {
+                VStack(alignment: .leading, spacing: 28) {
                     doughSection
                     if let batch = store.batch {
                         BatchBanner(store: store, batch: batch, timers: timers, showEnd: $showEndBatch)
@@ -79,7 +79,8 @@ struct ContentView: View {
                     methodSection(result)
                 }
                 .padding(.horizontal, 22)
-                .padding(.vertical, 20)
+                .padding(.top, 4)
+                .padding(.bottom, 20)
             }
             .safeAreaInset(edge: .bottom) {
                 BatchBar(store: store, timers: timers, reveal: { id in
@@ -100,32 +101,34 @@ struct ContentView: View {
     // MARK: 1 · Dough
 
     private var doughSection: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 18) {
             Text("Kant")
-                .font(.system(size: wordmarkSize, weight: .semibold, design: .serif))
+                .font(.system(size: wordmarkSize * 0.8, weight: .semibold, design: .serif))
                 .foregroundStyle(Color.ink)
 
-            VStack(spacing: 14) {
-                if typeSize.isAccessibilitySize {
-                    sliderHeader(title: "Pizza size", value: "\(Int(diameterCm)) cm")
-                } else {
-                    PorcelainRim(diameterCm: diameterCm, count: Int(countValue), valueSize: valueSize, progress: store.batch?.progress)
-                        .frame(maxWidth: .infinity)
+            // The rim sits beside the two sliders it reflects: its size follows the pizza size, its marks the count.
+            HStack(alignment: .center, spacing: 16) {
+                if !typeSize.isAccessibilitySize {
+                    PorcelainRim(diameterCm: diameterCm, count: Int(countValue), valueSize: valueSize * 0.85,
+                                 progress: store.batch?.progress, scale: 1.05)
+                        .frame(width: 124)
                 }
-                VStack(spacing: 0) {
-                    Slider(value: $diameterCm, in: 25...50, step: 1) { Text("Pizza size") }
-                        .accessibilityValue("\(Int(diameterCm)) centimetres")
-                        .sensoryFeedback(.selection, trigger: Int(diameterCm))
-                    if let maxDiameter = DoughCalculator.maxDiameter(settings, tubLitres: tubLitres) {
-                        tubLimitMarker(maxDiameter)
+                VStack(spacing: 12) {
+                    VStack(spacing: 2) {
+                        sliderHeader(title: "Pizza size", value: typeSize.isAccessibilitySize ? "\(Int(diameterCm)) cm" : "")
+                        Slider(value: $diameterCm, in: 25...50, step: 1) { Text("Pizza size") }
+                            .accessibilityValue("\(Int(diameterCm)) centimetres")
+                            .sensoryFeedback(.selection, trigger: Int(diameterCm))
+                        if let maxDiameter = DoughCalculator.maxDiameter(settings, tubLitres: tubLitres) {
+                            tubLimitMarker(maxDiameter)
+                        }
+                    }
+                    VStack(spacing: 2) {
+                        sliderHeader(title: "Pizzas", value: "\(Int(countValue))")
+                        Slider(value: $countValue, in: 1...12, step: 1) { Text("Number of pizzas") }
+                            .sensoryFeedback(.selection, trigger: Int(countValue))
                     }
                 }
-            }
-
-            VStack(spacing: 8) {
-                sliderHeader(title: "Pizzas", value: "\(Int(countValue))")
-                Slider(value: $countValue, in: 1...12, step: 1) { Text("Number of pizzas") }
-                    .sensoryFeedback(.selection, trigger: Int(countValue))
             }
 
             Picker("Thickness", selection: $thicknessRaw) {
@@ -413,11 +416,13 @@ private struct PorcelainRim: View {
     let valueSize: CGFloat
     /// Checklist progress of the live batch (0–1); nil when no batch is running.
     var progress: Double? = nil
+    /// Drawing scale: 25–50 cm maps to 56–112 pt, times this.
+    var scale: CGFloat = 1.45
 
-    private var diameter: CGFloat { 56 + (diameterCm - 25) / 25 * 56 } // 25–50 cm → 56–112 pt, drawn at 1.45×
+    private var diameter: CGFloat { 56 + (diameterCm - 25) / 25 * 56 }
 
     var body: some View {
-        let d = diameter * 1.45
+        let d = diameter * scale
         ZStack {
             Circle()
                 .fill(Color("Surface"))
@@ -452,7 +457,7 @@ private struct PorcelainRim: View {
             }
             .foregroundStyle(Color.ink)
         }
-        .frame(height: 112 * 1.45 + 8)
+        .frame(height: 112 * scale + 8)
         .animation(.spring(response: 0.35, dampingFraction: 0.7), value: diameterCm)
         .animation(.spring(response: 0.35, dampingFraction: 0.7), value: count)
         .animation(.spring(response: 0.45, dampingFraction: 0.8), value: progress)
