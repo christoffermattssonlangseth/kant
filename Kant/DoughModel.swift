@@ -36,7 +36,7 @@ enum Oven: String, CaseIterable, Identifiable, Codable {
 
     var temperature: String {
         switch self {
-        case .home: "250–275 °C"
+        case .home: "up to 300 °C"
         case .pizza: "400 °C+"
         }
     }
@@ -44,7 +44,7 @@ enum Oven: String, CaseIterable, Identifiable, Codable {
     /// Compact form for the segmented picker.
     var shortTemperature: String {
         switch self {
-        case .home: "275°"
+        case .home: "300°"
         case .pizza: "400°+"
         }
     }
@@ -331,8 +331,8 @@ enum DoughCalculator {
         case .home:
             bake = MethodStepModel(
                 id: "\(prefix)-bake-home", number: method.count + 1,
-                text: "Preheat a steel or stone on the top rack for 45 min at 275 °C (or your oven’s maximum). Bake for 6–8 min.",
-                timer: StepTimer(min: 6 * m), isFermentation: false
+                text: "Pizza setting at 300 °C: preheat a steel or stone on the top rack for 45 min. Bake for 5–7 min.",
+                timer: StepTimer(min: 5 * m), isFermentation: false
             )
         case .pizza:
             bake = MethodStepModel(

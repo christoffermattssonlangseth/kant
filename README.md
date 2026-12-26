@@ -25,7 +25,7 @@ The look is *Porcelain & Ink*: cobalt on warm porcelain, jade for fermentation, 
 
 ## Recipe defaults
 
-Regular dough at 62 % hydration, 2.5 % salt, 2 % sugar and 3.3 % olive oil (home oven), cold fermented 2–4 days. A pizza oven drops the sugar and most of the oil. Ball weight is 0.37 g/cm² of pizza for regular dough (thin 0.30, thick 0.46). Container sizes allow about twice the dough's volume.
+Regular dough at 62 % hydration, 2.5 % salt, 2 % sugar and 3.3 % olive oil (home oven, pizza setting at 300 °C), cold fermented 2–4 days. A pizza oven drops the sugar and most of the oil. Ball weight is 0.37 g/cm² of pizza for regular dough (thin 0.30, thick 0.46). Container sizes allow about twice the dough's volume.
 
 ## Building
 
