@@ -28,6 +28,7 @@ struct ContentView: View {
     @State private var timers = StepTimers()
     @State private var store = BatchStore()
     @State private var showEndBatch = false
+    @State private var showJournal = false
 
     @ScaledMetric(relativeTo: .largeTitle) private var wordmarkSize: CGFloat = 38
     @ScaledMetric(relativeTo: .title) private var headingSize: CGFloat = 23
@@ -74,7 +75,8 @@ struct ContentView: View {
                     }
                     recipeSection(result)
                     if let bake = store.lastBake {
-                        LastBakeRow(bake: bake) { apply(bake.settings) }
+                        LastBakeRow(bake: bake, count: store.journal.count, photos: store.photos,
+                                    makeAgain: { apply(bake.settings) }, showAll: { showJournal = true })
                     }
                     methodSection(result)
                 }
@@ -92,6 +94,12 @@ struct ContentView: View {
         .animation(.snappy, value: store.batch == nil)
         .keepAwake(during: timers)
         .background(Color.bg.ignoresSafeArea())
+        .sheet(isPresented: $showJournal) {
+            JournalSheet(store: store) { settings in
+                apply(settings)
+                showJournal = false
+            }
+        }
         .onChange(of: planCovered, initial: true) { _, ids in timers.setQuiet(ids) }
         .tint(.cobalt)
         .sensoryFeedback(.selection, trigger: settings.thickness)
@@ -102,9 +110,13 @@ struct ContentView: View {
 
     private var doughSection: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Kant")
-                .font(.system(size: wordmarkSize * 0.8, weight: .semibold, design: .serif))
-                .foregroundStyle(Color.ink)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Kant")
+                    .font(.system(size: wordmarkSize * 0.8, weight: .semibold, design: .serif))
+                    .foregroundStyle(Color.ink)
+                Spacer()
+                JournalButton { showJournal = true }
+            }
 
             // The rim sits beside the two sliders it reflects: its size follows the pizza size, its marks the count.
             HStack(alignment: .center, spacing: 16) {

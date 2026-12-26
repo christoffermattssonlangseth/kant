@@ -219,24 +219,27 @@ final class BatchStoreTests: XCTestCase {
         XCTAssertEqual(store.batch?.alertsScheduled, false)
     }
 
-    func testEndingKeepsOneLastBake() {
+    func testEndingAddsToTheJournal() {
         let store = BatchStore(defaults: defaults)
         store.start(DoughSettings(diameterCm: 36), now: date(20, 9))
         store.end(note: "  Easy to stretch after three days \n", keep: true, now: date(23, 20))
         XCTAssertNil(store.batch)
-        XCTAssertEqual(store.lastBake, LastBake(settings: DoughSettings(diameterCm: 36),
-                                                note: "Easy to stretch after three days", date: date(23, 20)))
+        XCTAssertEqual(store.lastBake?.settings, DoughSettings(diameterCm: 36))
+        XCTAssertEqual(store.lastBake?.note, "Easy to stretch after three days")
+        XCTAssertEqual(store.lastBake?.date, date(23, 20))
 
-        // A discarded batch leaves the last bake alone.
+        // A discarded batch leaves the journal alone.
         store.start(DoughSettings(diameterCm: 30), now: date(24, 9))
         store.end(note: "", keep: false, now: date(24, 10))
-        XCTAssertEqual(store.lastBake?.settings.diameterCm, 36)
+        XCTAssertEqual(store.journal.count, 1)
 
-        // A kept one replaces it.
+        // A kept one becomes the newest entry; the older one stays.
         store.start(DoughSettings(diameterCm: 30), now: date(25, 9))
         store.end(note: "", keep: true, now: date(25, 10))
-        XCTAssertEqual(BatchStore(defaults: defaults).lastBake?.settings.diameterCm, 30)
-        XCTAssertNil(BatchStore(defaults: defaults).batch)
+        let reloaded = BatchStore(defaults: defaults)
+        XCTAssertEqual(reloaded.journal.map(\.settings.diameterCm), [30, 36])
+        XCTAssertEqual(reloaded.lastBake?.settings.diameterCm, 30)
+        XCTAssertNil(reloaded.batch)
     }
 
     func testChecklistIgnoredWithoutBatch() {
