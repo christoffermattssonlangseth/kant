@@ -67,7 +67,7 @@ struct ContentView: View {
         let result = DoughCalculator.calculate(shown)
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 22) {
                     doughSection
                     if let batch = store.batch {
                         BatchBanner(store: store, batch: batch, timers: timers, showEnd: $showEndBatch)
@@ -131,30 +131,21 @@ struct ContentView: View {
                 }
             }
 
-            Picker("Thickness", selection: $thicknessRaw) {
-                ForEach(Thickness.allCases) { Text($0.rawValue).tag($0.rawValue) }
+            VStack(spacing: 8) {
+                Picker("Thickness", selection: $thicknessRaw) {
+                    ForEach(Thickness.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                }
+                Picker("Oven", selection: $oven) {
+                    ForEach(Oven.allCases) { Text("\($0.rawValue) · \($0.shortTemperature)").tag($0) }
+                }
             }
             .pickerStyle(.segmented)
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Oven")
-                    Spacer()
-                    Text(oven.temperature)
-                }
-                .font(.subheadline)
-                .foregroundStyle(Color.muted)
-
-                Picker("Oven", selection: $oven) {
-                    ForEach(Oven.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-            }
-
+            // Gluten-free, yeast and hydration in one card.
             VStack(spacing: 0) {
                 Toggle("Gluten-free", isOn: $glutenFree)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                Divider().padding(.leading, 16)
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                Divider().padding(.leading, 14)
                 HStack {
                     Text("Yeast")
                     Spacer()
@@ -163,13 +154,14 @@ struct ContentView: View {
                     }
                     .labelsHidden()
                 }
-                .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 4)
+                .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 1)
+                Divider().padding(.leading, 14)
+                hydrationRow
+                    .padding(.horizontal, 14).padding(.vertical, 6)
             }
             .font(.system(size: 16))
             .foregroundStyle(Color.ink)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.surface))
-
-            hydrationFineTune
         }
     }
 
@@ -197,33 +189,29 @@ struct ContentView: View {
         .accessibilityLabel("Maximum for \(tubSize) tubs: \(diameter) centimetres")
     }
 
-    private var hydrationFineTune: some View {
+    private var hydrationRow: some View {
         let hydration = DoughCalculator.formula(for: settings).water
         let formatted = DoughCalculator.fmtPct(hydration)
 
-        return DisclosureGroup("Fine-tune") {
-            VStack(alignment: .leading, spacing: 12) {
-                if glutenFree {
-                    Text("Gluten-free dough uses \(formatted) hydration.")
-                        .foregroundStyle(Color.muted)
-                } else {
-                    Stepper(value: Binding(get: { DoughCalculator.formula(for: settings).water },
-                                           set: { hydrationOverrideValue = $0 }),
-                            in: DoughSettings.hydrationRange,
-                            step: DoughSettings.hydrationIncrement) {
-                        Text("Hydration · \(formatted)")
-                            .monospacedDigit()
-                            .foregroundStyle(Color.ink)
-                    }
-                    if settings.hydrationOverride != nil {
-                        Button("Reset to recipe default") { hydrationOverrideValue = 0 }
-                    }
-                }
+        return HStack {
+            Text("Hydration")
+            if settings.hydrationOverride != nil && !glutenFree {
+                Button("Reset") { hydrationOverrideValue = 0 }
+                    .font(.system(size: 13, weight: .semibold))
+                    .buttonStyle(.borderless)
             }
-            .font(.subheadline)
-            .padding(.top, 12)
+            Spacer()
+            if glutenFree {
+                Text(formatted).monospacedDigit().foregroundStyle(Color.muted)
+            } else {
+                Text(formatted).monospacedDigit().foregroundStyle(Color.ink)
+                Stepper("Hydration", value: Binding(get: { DoughCalculator.formula(for: settings).water },
+                                                    set: { hydrationOverrideValue = $0 }),
+                        in: DoughSettings.hydrationRange,
+                        step: DoughSettings.hydrationIncrement)
+                    .labelsHidden()
+            }
         }
-        .font(.subheadline.weight(.semibold))
     }
 
     private func sliderHeader(title: String, value: String) -> some View {
@@ -242,7 +230,7 @@ struct ContentView: View {
     // MARK: 2 · Recipe
 
     private func recipeSection(_ r: DoughResult) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("Recipe · \(r.label.lowercased())")
                 .font(.system(size: headingSize, weight: .semibold, design: .serif))
                 .foregroundStyle(Color.ink)
@@ -250,7 +238,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(Int(r.ballWeight))")
-                        .font(.system(size: heroNumberSize * 1.6, weight: .semibold, design: .rounded))
+                        .font(.system(size: heroNumberSize * 1.25, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText(value: r.ballWeight))
                         .animation(.snappy, value: r.ballWeight)
@@ -313,7 +301,7 @@ struct ContentView: View {
                 StartBatchButton { store.start(settings) }
             }
         }
-        .padding(20)
+        .padding(16)
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.surface))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.cobalt.opacity(0.18)))
     }
@@ -355,7 +343,7 @@ struct ContentView: View {
                             .frame(minWidth: 48, alignment: .trailing)
                     }
                 }
-                .padding(.vertical, 11)
+                .padding(.vertical, 7)
                 .ingredientCheck(store, id: i.id)
             }
         }
@@ -506,7 +494,7 @@ private struct MethodStep: View {
                 }
             }
             .padding(.top, 3)
-            .padding(.bottom, isLast ? 0 : 18)
+            .padding(.bottom, isLast ? 0 : 12)
             Spacer(minLength: 0)
         }
     }

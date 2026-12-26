@@ -40,6 +40,14 @@ enum Oven: String, CaseIterable, Identifiable, Codable {
         case .pizza: "400 °C+"
         }
     }
+
+    /// Compact form for the segmented picker.
+    var shortTemperature: String {
+        switch self {
+        case .home: "275°"
+        case .pizza: "400°+"
+        }
+    }
 }
 
 struct Ingredient: Identifiable, Equatable {
