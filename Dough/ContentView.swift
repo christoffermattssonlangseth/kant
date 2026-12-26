@@ -23,6 +23,8 @@ struct ContentView: View {
     @State private var copied = false
     @State private var methodOpen = true
     @State private var timers = StepTimers()
+    @State private var store = BatchStore()
+    @State private var showEndBatch = false
 
     @ScaledMetric(relativeTo: .largeTitle) private var wordmarkSize: CGFloat = 38
     @ScaledMetric(relativeTo: .title) private var headingSize: CGFloat = 23
@@ -40,17 +42,45 @@ struct ContentView: View {
         )
     }
 
+    /// What the recipe card and method show: the frozen batch while one is live, otherwise the calculator.
+    private var shown: DoughSettings { store.batch?.settings ?? settings }
+
+    /// Loads saved settings into the calculator ("Make again").
+    private func apply(_ s: DoughSettings) {
+        diameterCm = s.diameterCm
+        countValue = Double(s.count)
+        thicknessRaw = s.thickness.rawValue
+        glutenFree = s.glutenFree
+        yeastRaw = s.yeast.rawValue
+    }
+
     var body: some View {
-        let result = DoughCalculator.calculate(settings)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 36) {
-                doughSection
-                recipeSection(result)
-                methodSection(result)
+        let result = DoughCalculator.calculate(shown)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 36) {
+                    doughSection
+                    if let batch = store.batch {
+                        BatchBanner(store: store, batch: batch, timers: timers, showEnd: $showEndBatch)
+                    }
+                    recipeSection(result)
+                    if let bake = store.lastBake {
+                        LastBakeRow(bake: bake) { apply(bake.settings) }
+                    }
+                    methodSection(result)
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 20)
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 20)
+            .safeAreaInset(edge: .bottom) {
+                BatchBar(store: store, timers: timers, reveal: { id in
+                    methodOpen = true
+                    withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }
+                }, showEnd: $showEndBatch)
+            }
         }
+        .animation(.snappy, value: store.batch == nil)
+        .keepAwake(during: timers)
         .background(Color.bg.ignoresSafeArea())
         .tint(.cobalt)
         .sensoryFeedback(.selection, trigger: settings.thickness)
@@ -69,7 +99,7 @@ struct ContentView: View {
                 if typeSize.isAccessibilitySize {
                     sliderHeader(title: "Pizza size", value: "\(Int(diameterCm)) cm")
                 } else {
-                    PorcelainRim(diameterCm: diameterCm, count: Int(countValue), valueSize: valueSize)
+                    PorcelainRim(diameterCm: diameterCm, count: Int(countValue), valueSize: valueSize, progress: store.batch?.progress)
                         .frame(maxWidth: .infinity)
                 }
                 Slider(value: $diameterCm, in: 25...50, step: 1) { Text("Pizza size") }
@@ -141,10 +171,10 @@ struct ContentView: View {
                         .foregroundStyle(Color.muted)
                 }
                 .foregroundStyle(Color.cobalt)
-                Text("\(settings.count) dough balls · \(DoughCalculator.fmtPct(r.hydration)) hydration · \(Int(r.totalDough)) g total")
+                Text("\(shown.count) dough balls · \(DoughCalculator.fmtPct(r.hydration)) hydration · \(Int(r.totalDough)) g total")
                     .font(.system(size: 15))
                     .foregroundStyle(Color.muted)
-                let fits = DoughCalculator.fits(settings, tubLitres: tubLitres)
+                let fits = DoughCalculator.fits(shown, tubLitres: tubLitres)
                 Label(fits ? "Fits your \(DoughCalculator.fmtLitres(tubLitres)) tubs" : "Too big for your \(DoughCalculator.fmtLitres(tubLitres)) tubs",
                       systemImage: fits ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 13, weight: .semibold))
@@ -156,7 +186,7 @@ struct ContentView: View {
 
             HStack(spacing: 12) {
                 Button {
-                    UIPasteboard.general.string = DoughCalculator.recipeText(settings)
+                    UIPasteboard.general.string = DoughCalculator.recipeText(shown)
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 } label: {
@@ -168,13 +198,17 @@ struct ContentView: View {
                 }
                 .sensoryFeedback(.success, trigger: copied) { _, new in new }
 
-                ShareLink(item: DoughCalculator.recipeText(settings)) {
+                ShareLink(item: DoughCalculator.recipeText(shown)) {
                     Label("Share", systemImage: "square.and.arrow.up")
                         .font(.system(size: 16, weight: .semibold))
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .foregroundStyle(Color.cobalt)
                         .background(Capsule().strokeBorder(Color.cobalt, lineWidth: 1.5))
                 }
+            }
+
+            if store.batch == nil {
+                StartBatchButton { store.start(settings) }
             }
         }
         .padding(20)
@@ -220,24 +254,38 @@ struct ContentView: View {
                     }
                 }
                 .padding(.vertical, 11)
+                .ingredientCheck(store, id: i.id)
             }
         }
-        .animation(.snappy, value: settings)
+        .animation(.snappy, value: shown)
     }
 
     // MARK: 3 · Method
 
     private func methodSection(_ r: DoughResult) -> some View {
-        let steps = DoughCalculator.instructions(settings)
+        let steps = DoughCalculator.instructions(shown)
+        let batch = store.batch
+        let plan = batch?.plan
+        let railTimes = plan?.railTimes ?? [:]
         return DisclosureGroup(isExpanded: $methodOpen) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(steps) { step in
                     MethodStep(step: step,
                                highlight: step.isFermentation ? r.fermentation : nil,
-                               tip: step.isFermentation ? TubFit(settings: settings, tubLitres: $tubLitres, diameterCm: $diameterCm) : nil,
-                               count: settings.count,
-                               isLast: step.id == steps.last?.id,
-                               timers: timers)
+                               tip: step.isFermentation ? TubFit(settings: shown, tubLitres: $tubLitres, diameterCm: $diameterCm, canResize: batch == nil) : nil,
+                               count: shown.count,
+                               isLast: step.id == steps.last?.id && plan == nil,
+                               timers: timers,
+                               check: batch.map { b in
+                                   StepCheck(done: b.completedSteps.contains(step.id),
+                                             current: b.nextStep?.id == step.id,
+                                             toggle: { store.toggleStep(step.id) })
+                               },
+                               planned: railTimes[step.id])
+                        .id(step.id)
+                }
+                if let plan, let batch {
+                    PizzaTimeRow(plan: plan, done: batch.nextStep == nil)
                 }
             }
             .padding(.top, 18)
@@ -264,6 +312,8 @@ private struct PorcelainRim: View {
     let diameterCm: Double
     var count: Int = 1
     let valueSize: CGFloat
+    /// Checklist progress of the live batch (0–1); nil when no batch is running.
+    var progress: Double? = nil
 
     private var diameter: CGFloat { 56 + (diameterCm - 25) / 25 * 56 } // 25–50 cm → 56–112 pt, drawn at 1.45×
 
@@ -276,9 +326,11 @@ private struct PorcelainRim: View {
             Circle()
                 .stroke(Color.cobalt.opacity(0.35), lineWidth: 1.5)
                 .frame(width: d * 0.78, height: d * 0.78)
+            // During a batch the rim turns jade and its break closes as steps are ticked off.
+            let gap = 0.04 * (1 - min(1, max(0, progress ?? 0)))
             Circle()
-                .trim(from: 0.04, to: 0.96)
-                .stroke(Color.cobalt, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .trim(from: gap, to: 1 - gap)
+                .stroke(progress == nil ? Color.cobalt : Color.jade, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                 .rotationEffect(.degrees(-62))
                 .frame(width: d, height: d)
             // One hand-painted mark per pizza, spread along the rim and clear of its gap.
@@ -304,6 +356,7 @@ private struct PorcelainRim: View {
         .frame(height: 112 * 1.45 + 8)
         .animation(.spring(response: 0.35, dampingFraction: 0.7), value: diameterCm)
         .animation(.spring(response: 0.35, dampingFraction: 0.7), value: count)
+        .animation(.spring(response: 0.45, dampingFraction: 0.8), value: progress)
         .accessibilityHidden(true)
     }
 }
@@ -315,25 +368,26 @@ private struct MethodStep: View {
     var count: Int = 1
     let isLast: Bool
     let timers: StepTimers
+    /// Checkbox state while a batch is live.
+    var check: StepCheck? = nil
+    /// Planned time from "pizza time", if this step carries one.
+    var planned: Date? = nil
 
     var body: some View {
         let jade = highlight != nil
+        let done = check?.done ?? false
         HStack(alignment: .top, spacing: 14) {
             VStack(spacing: 0) {
-                ZStack {
-                    Circle().fill(jade ? Color.jade : Color.surface)
-                    Circle().strokeBorder(jade ? Color.jade : Color.cobalt.opacity(0.4), lineWidth: 1)
-                    Text("\(step.number)")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(jade ? Color.surface : Color.cobalt)
-                }
-                .frame(width: 26, height: 26)
+                StepMarker(number: step.number, jade: jade, check: check)
                 if !isLast {
-                    Rectangle().fill(Color.muted.opacity(0.3)).frame(width: 1).frame(maxHeight: .infinity)
+                    // The rail fills jade below every finished step.
+                    Rectangle().fill(done ? Color.jade : Color.muted.opacity(0.3))
+                        .frame(width: done ? 2 : 1).frame(maxHeight: .infinity)
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text(step.text).font(.system(size: 16)).foregroundStyle(Color.ink)
+                Text(step.text).font(.system(size: 16)).foregroundStyle(done ? Color.muted : Color.ink)
+                if let planned { PlannedTime(date: planned) }
                 if let highlight {
                     Text(highlight)
                         .font(.system(size: 15, weight: .semibold))
@@ -452,6 +506,8 @@ struct TubFit {
     let settings: DoughSettings
     @Binding var tubLitres: Double
     @Binding var diameterCm: Double
+    /// False while a batch is live: its size is frozen.
+    var canResize = true
 }
 
 /// Jade-tinted note under the fermentation step: container size and whether the balls fit the owner's tubs.
@@ -492,7 +548,7 @@ private struct ContainerTipCard: View {
                 } else {
                     Text("Too big for your \(tub) tubs: this ball needs \(DoughCalculator.fmtLitres(tip.litresPerBall)).")
                         .font(.system(size: 14)).foregroundStyle(Color.ink)
-                    if let maxD {
+                    if let maxD, fit.canResize {
                         Button {
                             withAnimation(.snappy) { fit.diameterCm = Double(maxD) }
                         } label: {
