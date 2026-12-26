@@ -53,7 +53,9 @@ struct Batch: Codable, Equatable {
         if let mix = plan?.mixAt, mix <= now { base = mix }
         let end = plan?.effectiveEatAt ?? startedAt.addingTimeInterval(BakePlan.idealDuration(steps))
         let total = max(1, Int((end.timeIntervalSince(base) / 86400).rounded()))
-        let day = max(1, Int(floor(now.timeIntervalSince(base) / 86400)) + 1)
+        var day = max(1, Int(floor(now.timeIntervalSince(base) / 86400)) + 1)
+        // The hours before pizza time on the last day still belong to the last day.
+        if now <= end { day = min(day, total) }
         return .inProgress(day: day, of: total)
     }
 

@@ -309,7 +309,7 @@ enum DoughCalculator {
                 ("Cover, rest 1–3 hours", StepTimer(min: 1 * h, max: 3 * h), false),
                 ("Shape into balls, seal seam", nil, false),
                 ("Refrigerate 2–4 days (3 ideal)", StepTimer(min: 2 * d, max: 4 * d), true),
-                ("Bring to room temp, 2–3 hours", StepTimer(min: 2 * h, max: 3 * h), false),
+                ("Out of the fridge, rest 4–5 hours at room temp", StepTimer(min: 4 * h, max: 5 * h), false),
             ]
         }
         let prefix = s.glutenFree ? "gf" : "reg"

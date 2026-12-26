@@ -43,7 +43,7 @@ final class ContainerTipTests: XCTestCase {
 final class StepTimerTests: XCTestCase {
     func testRegularMethodHasTimersOnTimedSteps() {
         let steps = DoughCalculator.instructions(DoughSettings())
-        XCTAssertEqual(steps.compactMap(\.timer).map(\.label), ["2 min", "10 min", "1–3 h", "2–4 days", "2–3 h", "6 min"])
+        XCTAssertEqual(steps.compactMap(\.timer).map(\.label), ["2 min", "10 min", "1–3 h", "2–4 days", "4–5 h", "6 min"])
         XCTAssertEqual(steps.filter(\.isFermentation).count, 1)
     }
 
