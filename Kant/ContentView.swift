@@ -31,6 +31,8 @@ struct ContentView: View {
     @State private var store = BatchStore()
     @State private var showEndBatch = false
     @State private var showJournal = false
+    /// A step waiting for "Mark done?" confirmation.
+    @State private var confirmDone: MethodStepModel?
 
     @ScaledMetric(relativeTo: .largeTitle) private var wordmarkSize: CGFloat = 38
     @ScaledMetric(relativeTo: .title) private var headingSize: CGFloat = 23
@@ -55,6 +57,33 @@ struct ContentView: View {
     /// What the recipe card and method show: the frozen batch while one is live, otherwise the calculator.
     private var shown: DoughSettings { store.batch?.settings ?? settings }
     private var planCovered: Set<String> { store.batch?.planCoveredStepIDs ?? [] }
+
+    /// Ticking a step asks first; unticking (an undo) does not.
+    private func requestToggle(_ step: MethodStepModel) {
+        if store.batch?.completedSteps.contains(step.id) == true {
+            withAnimation(.snappy) { store.toggleStep(step.id) }
+        } else {
+            confirmDone = step
+        }
+    }
+
+    /// Marks a step done and stops its timer if one is running.
+    private func markDone(_ step: MethodStepModel) {
+        if timers.timer(for: step.id) != nil { timers.cancel(step.id) }
+        withAnimation(.snappy) { store.toggleStep(step.id) }
+    }
+
+    private func doneMessage(_ step: MethodStepModel) -> String {
+        guard let t = timers.timer(for: step.id) else { return step.text }
+        let now = Date()
+        if t.isReady(at: now) { return "\(step.text)\n\nThis also clears its finished timer." }
+        let left = t.readyAt.timeIntervalSince(now)
+        let f = DateComponentsFormatter()
+        f.allowedUnits = left >= 3600 ? [.day, .hour, .minute] : [.minute, .second]
+        f.unitsStyle = .short
+        f.maximumUnitCount = 2
+        return "\(step.text)\n\nIts timer still has \(f.string(from: left) ?? "time") left and will be stopped."
+    }
 
     /// Loads saved settings into the calculator ("Make again").
     private func apply(_ s: DoughSettings) {
@@ -89,7 +118,7 @@ struct ContentView: View {
                 .padding(.bottom, 20)
             }
             .safeAreaInset(edge: .bottom) {
-                BatchBar(store: store, timers: timers, reveal: { id in
+                BatchBar(store: store, timers: timers, requestDone: { requestToggle($0) }, reveal: { id in
                     methodOpen = true
                     withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }
                 }, showEnd: $showEndBatch)
@@ -105,6 +134,15 @@ struct ContentView: View {
             }
         }
         .onChange(of: planCovered, initial: true) { _, ids in timers.setQuiet(ids) }
+        .confirmationDialog(confirmDone.map { "Mark step \($0.number) done?" } ?? "",
+                            isPresented: Binding(get: { confirmDone != nil }, set: { if !$0 { confirmDone = nil } }),
+                            titleVisibility: .visible,
+                            presenting: confirmDone) { step in
+            Button(timers.timer(for: step.id) == nil ? "Mark done" : "Mark done and stop timer") { markDone(step) }
+            Button("Cancel", role: .cancel) {}
+        } message: { step in
+            Text(doneMessage(step))
+        }
         .tint(.cobalt)
         .sensoryFeedback(.selection, trigger: settings.thickness)
         .sensoryFeedback(.selection, trigger: glutenFree)
@@ -377,7 +415,7 @@ struct ContentView: View {
                                check: batch.map { b in
                                    StepCheck(done: b.completedSteps.contains(step.id),
                                              current: b.nextStep?.id == step.id,
-                                             toggle: { store.toggleStep(step.id) })
+                                             toggle: { requestToggle(step) })
                                },
                                planned: railTimes[step.id])
                         .id(step.id)

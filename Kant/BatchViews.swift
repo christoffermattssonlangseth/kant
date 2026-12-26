@@ -486,6 +486,8 @@ struct EndBatchSheet: View {
 struct BatchBar: View {
     let store: BatchStore
     let timers: StepTimers
+    /// Asks to mark a step done (confirms, then stops its timer).
+    let requestDone: (MethodStepModel) -> Void
     /// Scroll to this step id.
     let reveal: (String) -> Void
     @Binding var showEnd: Bool
@@ -575,7 +577,7 @@ struct BatchBar: View {
             .buttonStyle(.plain)
             .accessibilityHint("Shows the step")
 
-            Button { withAnimation(.snappy) { store.toggleStep(step.id) } } label: {
+            Button { requestDone(step) } label: {
                 Image(systemName: "checkmark")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(Color.surface)
