@@ -50,6 +50,7 @@ struct ContentView: View {
 
     /// What the recipe card and method show: the frozen batch while one is live, otherwise the calculator.
     private var shown: DoughSettings { store.batch?.settings ?? settings }
+    private var planCovered: Set<String> { store.batch?.planCoveredStepIDs ?? [] }
 
     /// Loads saved settings into the calculator ("Make again").
     private func apply(_ s: DoughSettings) {
@@ -90,6 +91,7 @@ struct ContentView: View {
         .animation(.snappy, value: store.batch == nil)
         .keepAwake(during: timers)
         .background(Color.bg.ignoresSafeArea())
+        .onChange(of: planCovered, initial: true) { _, ids in timers.setQuiet(ids) }
         .tint(.cobalt)
         .sensoryFeedback(.selection, trigger: settings.thickness)
         .sensoryFeedback(.selection, trigger: glutenFree)
@@ -591,6 +593,7 @@ private struct TimerChip: View {
     }
 
     private func secondary(_ r: RunningTimer, ready: Bool, late: Bool) -> String? {
+        if timers.isQuiet(step.id), !ready { return "Plan alerts cover this step" }
         if let latest = r.latestAt, !late {
             return ready ? "Use by \(latest.doughShort)" : "Window \(r.readyAt.doughShort) – \(latest.doughShort)"
         }

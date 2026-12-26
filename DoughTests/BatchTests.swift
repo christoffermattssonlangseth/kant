@@ -123,13 +123,14 @@ final class BatchTests: XCTestCase {
     }
 
     func testDayCounterWithoutPizzaTime() {
-        let b = Batch(settings: DoughSettings(), startedAt: date(20, 19))
-        let end = date(20, 19).addingTimeInterval(BakePlan.idealDuration(b.steps))
-        let total = utc.dateComponents([.day], from: utc.startOfDay(for: date(20, 19)), to: utc.startOfDay(for: end)).day! + 1
-        XCTAssertEqual(b.status(now: date(20, 20), calendar: utc), .inProgress(day: 1, of: total))
-        XCTAssertEqual(b.status(now: date(21, 8), calendar: utc), .inProgress(day: 2, of: total))
-        XCTAssertEqual(b.title(now: date(21, 8), calendar: utc), "Batch in progress · day 2 of \(total)")
-        XCTAssertEqual(b.title(now: date(29, 8), calendar: utc), "Batch in progress · day 10")
+        let start = date(20, 19)
+        let b = Batch(settings: DoughSettings(), startedAt: start)
+        // Ideal method ≈ 3 days in the fridge plus a few hours: a 3-day batch.
+        XCTAssertEqual(b.status(now: date(20, 20), calendar: utc), .inProgress(day: 1, of: 3))
+        XCTAssertEqual(b.status(now: date(21, 18), calendar: utc), .inProgress(day: 1, of: 3))
+        XCTAssertEqual(b.status(now: date(21, 20), calendar: utc), .inProgress(day: 2, of: 3))
+        XCTAssertEqual(b.title(now: date(22, 20), calendar: utc), "Batch in progress · day 3 of 3")
+        XCTAssertEqual(b.title(now: date(29, 20), calendar: utc), "Batch in progress · day 10")
     }
 
     func testDayCounterFollowsThePlan() {
@@ -139,11 +140,25 @@ final class BatchTests: XCTestCase {
         XCTAssertTrue(utc.isDate(mix, inSameDayAs: date(23, 12)))
         // Planned ahead: nothing to do yet.
         XCTAssertEqual(b.status(now: date(21, 12), calendar: utc), .planned(mixAt: mix))
-        // Mixed on the 23rd, eaten on the 26th: four calendar days.
-        XCTAssertEqual(b.status(now: date(24, 12), calendar: utc), .inProgress(day: 2, of: 4))
-        // Started early anyway: counts from Start batch.
+        // Mixed on the 23rd for pizza on the 26th: a 3-day cold ferment reads "of 3", not "of 4".
+        XCTAssertEqual(b.status(now: mix.addingTimeInterval(3600), calendar: utc), .inProgress(day: 1, of: 3))
+        XCTAssertEqual(b.status(now: mix.addingTimeInterval(86400 + 3600), calendar: utc), .inProgress(day: 2, of: 3))
+        XCTAssertEqual(b.status(now: date(26, 12), calendar: utc), .inProgress(day: 3, of: 3))
+        // Started early anyway: counts from Start batch (20th 09:00 → 26th 18:00 ≈ 6 days).
         b.completedSteps = [b.steps[0].id]
-        XCTAssertEqual(b.status(now: date(21, 12), calendar: utc), .inProgress(day: 2, of: 7))
+        XCTAssertEqual(b.status(now: date(21, 12), calendar: utc), .inProgress(day: 2, of: 6))
+    }
+
+    func testPlanAlertsSilenceFridgeAndTakeOutTimers() {
+        var b = Batch(settings: DoughSettings(), startedAt: date(20, 9))
+        b.eatAt = date(26, 18)
+        XCTAssertTrue(b.planCoveredStepIDs.isEmpty, "no plan alerts confirmed yet")
+        b.alertsScheduled = true
+        let fridge = b.steps.first(where: \.isFermentation)!.id
+        let roomTemp = b.steps[b.steps.firstIndex(where: \.isFermentation)! + 1].id
+        XCTAssertEqual(b.planCoveredStepIDs, [fridge, roomTemp])
+        // Short mixing timers keep their own alerts.
+        XCTAssertFalse(b.planCoveredStepIDs.contains(b.steps[2].id))
     }
 
     func testGlutenFreeBatchIsASingleDay() {

@@ -26,6 +26,12 @@ struct Batch: Codable, Equatable {
 
     var nextStep: MethodStepModel? { steps.first { !completedSteps.contains($0.id) } }
 
+    /// Steps whose timer alerts would repeat a confirmed plan alert (ball-and-chill and take-out).
+    var planCoveredStepIDs: Set<String> {
+        guard alertsScheduled, let plan else { return [] }
+        return Set(plan.milestones.filter { $0.kind == .chill || $0.kind == .takeOut }.compactMap(\.stepID))
+    }
+
     var plan: BakePlan? {
         eatAt.map { BakePlan(steps: steps, eatAt: $0, notBefore: startedAt) }
     }
@@ -41,14 +47,14 @@ struct Batch: Codable, Equatable {
         let untouched = completedSteps.isEmpty && checkedIngredients.isEmpty
         if let mix = plan?.mixAt, mix > now, untouched { return .planned(mixAt: mix) }
 
-        // Count calendar days from when mixing was planned (if that has passed), else from Start batch.
+        // Count whole 24-hour days from mixing (planned mix time if it has passed, else Start batch),
+        // so a 3-day cold ferment reads "day 1–3 of 3" rather than counting the calendar days it touches.
         var base = startedAt
         if let mix = plan?.mixAt, mix <= now { base = mix }
         let end = plan?.effectiveEatAt ?? startedAt.addingTimeInterval(BakePlan.idealDuration(steps))
-        func days(_ a: Date, _ b: Date) -> Int {
-            calendar.dateComponents([.day], from: calendar.startOfDay(for: a), to: calendar.startOfDay(for: b)).day ?? 0
-        }
-        return .inProgress(day: max(1, days(base, now) + 1), of: max(1, days(base, end) + 1))
+        let total = max(1, Int((end.timeIntervalSince(base) / 86400).rounded()))
+        let day = max(1, Int(floor(now.timeIntervalSince(base) / 86400)) + 1)
+        return .inProgress(day: day, of: total)
     }
 
     func title(now: Date, calendar: Calendar = .current) -> String {

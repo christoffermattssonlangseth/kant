@@ -35,6 +35,20 @@ final class StepTimers {
 
     func timer(for stepID: String) -> RunningTimer? { running[stepID] }
 
+    /// Steps whose alerts a confirmed bake plan already sends. Their timers still count down, silently.
+    private(set) var quietSteps: Set<String> = []
+
+    func isQuiet(_ stepID: String) -> Bool { quietSteps.contains(stepID) }
+
+    func setQuiet(_ ids: Set<String>) {
+        guard ids != quietSteps else { return }
+        let silenced = ids.subtracting(quietSteps)
+        let restored = quietSteps.subtracting(ids)
+        quietSteps = ids
+        removeNotifications(for: silenced)
+        for id in restored { if let t = running[id] { schedule(t) } }
+    }
+
     func start(_ step: MethodStepModel) {
         guard let t = step.timer else { return }
         let now = Date()
@@ -47,14 +61,19 @@ final class StepTimers {
         )
         running[step.id] = timer
         save()
-        schedule(timer)
+        if !quietSteps.contains(step.id) { schedule(timer) }
     }
 
     func cancel(_ stepID: String) {
         running[stepID] = nil
         save()
-        center.removePendingNotificationRequests(withIdentifiers: ["\(stepID)-ready", "\(stepID)-latest"])
-        center.removeDeliveredNotifications(withIdentifiers: ["\(stepID)-ready", "\(stepID)-latest"])
+        removeNotifications(for: [stepID])
+    }
+
+    private func removeNotifications(for ids: Set<String>) {
+        let all = ids.flatMap { ["\($0)-ready", "\($0)-latest"] }
+        center.removePendingNotificationRequests(withIdentifiers: all)
+        center.removeDeliveredNotifications(withIdentifiers: all)
     }
 
     private func save() {
@@ -67,12 +86,13 @@ final class StepTimers {
         center.requestAuthorization(options: [.alert, .sound, .badge]) { [center] granted, _ in
             guard granted else { return }
             func add(_ id: String, _ title: String, _ body: String, at date: Date) {
+                guard date.timeIntervalSinceNow > 1 else { return } // already passed (e.g. restored after a plan change)
                 let content = UNMutableNotificationContent()
                 content.title = title
                 content.body = body
                 content.sound = .default
                 content.interruptionLevel = .timeSensitive
-                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
+                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: date.timeIntervalSinceNow, repeats: false)
                 center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
             }
             if let latest = t.latestAt {
