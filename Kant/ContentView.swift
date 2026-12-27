@@ -540,6 +540,11 @@ private struct MethodStep: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(step.text).font(.system(size: 16)).foregroundStyle(done ? Color.muted : Color.ink)
+                if let note = step.note {
+                    Label(note, systemImage: "lightbulb")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.muted)
+                }
                 if let planned { PlannedTime(date: planned) }
                 if let highlight {
                     Text(highlight)

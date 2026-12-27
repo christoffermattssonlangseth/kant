@@ -159,9 +159,14 @@ struct MethodStepModel: Identifiable, Equatable {
     let text: String
     let timer: StepTimer?
     let isFermentation: Bool
+    /// A short practical hint under the step.
+    var note: String? = nil
 }
 
 enum DoughCalculator {
+    /// The balls rise most once they warm up, so tubs that held them in the fridge can overflow.
+    static let roomRestNote = "Tubs tight? Rest the balls on a lightly floured tray, spaced apart and covered, instead."
+
     /// Extra dough to cover what sticks to the bowl and hands.
     static let lossFactor = 1.0075
 
@@ -343,7 +348,8 @@ enum DoughCalculator {
         }
         let prefix = s.glutenFree ? "gf" : "reg"
         let method = steps.enumerated().map { n, step in
-            MethodStepModel(id: "\(prefix)-\(n)", number: n + 1, text: step.0, timer: step.1, isFermentation: step.2)
+            MethodStepModel(id: "\(prefix)-\(n)", number: n + 1, text: step.0, timer: step.1, isFermentation: step.2,
+                            note: !s.glutenFree && n > 0 && steps[n - 1].2 ? roomRestNote : nil)
         }
 
         // The timer prompts a first doneness check, using the start of the bake window.
@@ -378,7 +384,7 @@ enum DoughCalculator {
         }
         lines.append("")
         for step in instructions(s) {
-            lines.append("\(step.number). \(step.text)")
+            lines.append("\(step.number). \(step.text)\(step.note.map { " \($0)" } ?? "")")
         }
         let tip = containerTip(s)
         lines.append("")

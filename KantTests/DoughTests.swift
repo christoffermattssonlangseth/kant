@@ -71,4 +71,14 @@ final class TubFitTests: XCTestCase {
         XCTAssertEqual(DoughCalculator.fmtPct(62.5), "62\(sep)5 %")
         XCTAssertEqual(DoughCalculator.fmtPct(0.4), "0\(sep)4 %")
     }
+
+    func testRoomTemperatureRestSuggestsATrayWhenTubsAreTight() {
+        let steps = DoughCalculator.instructions(DoughSettings())
+        let fridge = steps.firstIndex(where: \.isFermentation)!
+        XCTAssertEqual(steps[fridge + 1].note, DoughCalculator.roomRestNote)
+        XCTAssertEqual(steps.filter { $0.note != nil }.count, 1)
+        XCTAssertTrue(DoughCalculator.recipeText(DoughSettings()).contains("Tubs tight?"))
+        var gf = DoughSettings(); gf.glutenFree = true
+        XCTAssertTrue(DoughCalculator.instructions(gf).allSatisfy { $0.note == nil })
+    }
 }
