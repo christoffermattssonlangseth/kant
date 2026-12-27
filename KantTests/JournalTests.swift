@@ -71,8 +71,12 @@ final class JournalTests: XCTestCase {
         let batchJSON = String(data: try! JSONEncoder().encode(old.batch), encoding: .utf8)!
         seed(#"{"batch":\#(batchJSON),"lastBake":{"settings":{"diameterCm":34},"note":"","date":800000000}}"#)
         let store = makeStore()
-        XCTAssertEqual(store.batch, old.batch)
-        XCTAssertEqual(store.journal.map(\.settings.diameterCm), [34])
+        XCTAssertEqual(store.batch?.settings, old.batch?.settings)
+        XCTAssertEqual(store.batch?.startedAt, old.batch?.startedAt)
+        // The old bake is migrated, and the live batch gets its own "in progress" entry.
+        XCTAssertEqual(store.journal.map(\.settings.diameterCm), [30, 34])
+        XCTAssertEqual(store.journal.map(\.status), [.baking, .baked])
+        XCTAssertEqual(store.batch?.entryID, store.journal[0].id)
     }
 
     // MARK: Tolerant decoding
@@ -151,15 +155,21 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(makeStore().journal, store.journal)
     }
 
-    func testDiscardingABatchLeavesTheJournalAlone() {
+    func testStoppingABatchKeepsItsRecipeAsNotBaked() {
         let store = makeStore()
-        store.start(DoughSettings(), now: day(0))
-        XCTAssertNil(store.end(draft: nil, now: day(1)))
+        store.start(DoughSettings(diameterCm: 30), now: day(0))
+        let stopped = store.end(draft: nil, now: day(1))
         XCTAssertNil(store.batch)
-        XCTAssertTrue(store.journal.isEmpty)
+        XCTAssertEqual(store.journal, [stopped].compactMap { $0 })
+        XCTAssertEqual(stopped?.status, .notBaked)
+        XCTAssertEqual(stopped?.settings.diameterCm, 30)
+        XCTAssertNil(store.lastBake?.rating)
         XCTAssertEqual(fileCount(), 0)
         // Nothing to end: nothing happens.
         XCTAssertNil(store.end(draft: BakeDraft(), now: day(2)))
+        XCTAssertEqual(store.journal.count, 1)
+        // A stopped batch can be deleted from the journal.
+        store.delete(stopped!.id)
         XCTAssertTrue(store.journal.isEmpty)
     }
 

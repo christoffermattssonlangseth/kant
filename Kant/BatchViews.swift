@@ -421,9 +421,9 @@ struct PlanConfirmSheet: View {
     }
 }
 
-/// End batch: "How did it go?" (rating, tags, note, photo), then save it to the journal or throw it away.
+/// End batch: "How did it go?" (rating, tags, note, photo), or stop without baking. Both keep the journal entry.
 struct EndBatchSheet: View {
-    /// The filled-in form to save to the journal, or nil to discard the batch.
+    /// The filled-in form, or nil to stop without baking.
     let onEnd: (BakeDraft?) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -437,7 +437,7 @@ struct EndBatchSheet: View {
                     Text("How did it go?")
                         .font(.system(size: 26, weight: .semibold, design: .serif))
                         .foregroundStyle(Color.ink)
-                    Text("Ending the batch clears its timers and alerts. The recipe and your notes go into the bake journal.")
+                    Text("Ending the batch clears its timers and alerts. The recipe is already in your bake journal; your notes are added to it.")
                         .font(.system(size: 14))
                         .foregroundStyle(Color.muted)
                 }
@@ -455,7 +455,7 @@ struct EndBatchSheet: View {
                             .foregroundStyle(Color.surface)
                             .background(Capsule().fill(Color.jade))
                     }
-                    Button("Discard this batch", role: .destructive) { confirmDiscard = true }
+                    Button("Stop without baking", role: .destructive) { confirmDiscard = true }
                         .font(.system(size: 16, weight: .semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                     Button("Keep going") { dismiss() }
@@ -470,12 +470,14 @@ struct EndBatchSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.bg)
-        .confirmationDialog("Discard this batch without saving it to the journal?",
+        .confirmationDialog("Stop this batch without baking?",
                             isPresented: $confirmDiscard, titleVisibility: .visible) {
-            Button("Discard batch", role: .destructive) {
+            Button("Stop batch", role: .destructive) {
                 onEnd(nil)
                 dismiss()
             }
+        } message: {
+            Text("Its recipe stays in the bake journal, marked Not baked. You can delete it there.")
         }
     }
 }

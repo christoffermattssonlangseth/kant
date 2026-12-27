@@ -228,18 +228,59 @@ final class BatchStoreTests: XCTestCase {
         XCTAssertEqual(store.lastBake?.note, "Easy to stretch after three days")
         XCTAssertEqual(store.lastBake?.date, date(23, 20))
 
-        // A discarded batch leaves the journal alone.
+        // A batch stopped without baking stays in the journal, marked Not baked.
         store.start(DoughSettings(diameterCm: 30), now: date(24, 9))
         store.end(note: "", keep: false, now: date(24, 10))
-        XCTAssertEqual(store.journal.count, 1)
+        XCTAssertEqual(store.journal.count, 2)
+        XCTAssertEqual(store.journal.first?.status, .notBaked)
+        XCTAssertEqual(store.journal.first?.settings.diameterCm, 30)
 
-        // A kept one becomes the newest entry; the older one stays.
-        store.start(DoughSettings(diameterCm: 30), now: date(25, 9))
+        // A kept one becomes the newest entry; the older ones stay.
+        store.start(DoughSettings(diameterCm: 32), now: date(25, 9))
         store.end(note: "", keep: true, now: date(25, 10))
         let reloaded = BatchStore(defaults: defaults)
-        XCTAssertEqual(reloaded.journal.map(\.settings.diameterCm), [30, 36])
-        XCTAssertEqual(reloaded.lastBake?.settings.diameterCm, 30)
+        XCTAssertEqual(reloaded.journal.map(\.settings.diameterCm), [32, 30, 36])
+        XCTAssertEqual(reloaded.lastBake?.settings.diameterCm, 32)
         XCTAssertNil(reloaded.batch)
+    }
+
+    func testEveryBatchIsInTheJournalFromTheStart() {
+        let defaults = UserDefaults(suiteName: "kant-tests-\(UUID())")!
+        let store = BatchStore(defaults: defaults)
+        let s = DoughSettings(diameterCm: 34, count: 4, yeast: .instant, oven: .home, hydrationOverride: 64, ovenMaxC: 290)
+        store.start(s, now: date(20, 19))
+
+        XCTAssertEqual(store.journal.count, 1)
+        let live = store.journal[0]
+        XCTAssertEqual(live.status, .baking)
+        XCTAssertEqual(live.settings, s)
+        XCTAssertEqual(store.batch?.entryID, live.id)
+        XCTAssertNil(store.lastBake, "the batch in progress is not the last bake")
+
+        // It cannot be deleted while it is live, and it survives a restart.
+        store.delete(live.id)
+        XCTAssertEqual(BatchStore(defaults: defaults).journal.map(\.id), [live.id])
+
+        // Ending it fills in the same entry instead of adding a second one.
+        let ended = store.end(note: "Great", rating: 5, keep: true, now: date(23, 18))
+        XCTAssertEqual(store.journal.count, 1)
+        XCTAssertEqual(ended?.id, live.id)
+        XCTAssertEqual(ended?.status, .baked)
+        XCTAssertEqual(ended?.startedAt, date(20, 19))
+        XCTAssertEqual(ended?.doughAge, "2 days 23 h")
+        XCTAssertEqual(store.lastBake?.rating, 5)
+    }
+
+    func testALiveBatchFromAnOlderVersionGetsItsEntry() throws {
+        let defaults = UserDefaults(suiteName: "kant-tests-\(UUID())")!
+        let old = BatchStore.Saved(batch: Batch(settings: DoughSettings(diameterCm: 40), startedAt: date(20, 9)), journal: [])
+        defaults.set(try JSONEncoder().encode(old), forKey: "batchStore")
+
+        let store = BatchStore(defaults: defaults)
+        XCTAssertEqual(store.journal.count, 1)
+        XCTAssertEqual(store.journal[0].status, .baking)
+        XCTAssertEqual(store.batch?.entryID, store.journal[0].id)
+        XCTAssertEqual(BatchStore(defaults: defaults).journal.count, 1, "linked once, not on every launch")
     }
 
     func testChecklistIgnoredWithoutBatch() {

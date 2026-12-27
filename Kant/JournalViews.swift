@@ -371,8 +371,10 @@ struct JournalSheet: View {
                             .buttonStyle(.plain)
                             .contextMenu {
                                 Button("Make again", systemImage: "arrow.counterclockwise") { makeAgain(entry.settings) }
-                                Button("Delete", systemImage: "trash", role: .destructive) {
-                                    withAnimation(.snappy) { store.delete(entry.id) }
+                                if entry.status != .baking {
+                                    Button("Delete", systemImage: "trash", role: .destructive) {
+                                        withAnimation(.snappy) { store.delete(entry.id) }
+                                    }
                                 }
                             }
                         }
@@ -405,9 +407,9 @@ struct JournalSheet: View {
     }
 
     private var subtitle: String {
-        let n = store.journal.count
+        let n = store.journal.filter { $0.status == .baked }.count
         let rated = store.journal.compactMap(\.rating)
-        guard n > 0 else { return "How each bake went, so the next one is better." }
+        guard !store.journal.isEmpty else { return "How each bake went, so the next one is better." }
         var text = n == 1 ? "1 bake" : "\(n) bakes"
         if !rated.isEmpty {
             let average = Double(rated.reduce(0, +)) / Double(rated.count)
@@ -422,7 +424,7 @@ struct JournalSheet: View {
             Text("No bakes yet")
                 .font(.system(size: 19, weight: .semibold, design: .serif))
                 .foregroundStyle(Color.ink)
-            Text("Start a batch, and when you end it you can rate it, add a note and a photo. It will show up here.")
+            Text("Every batch you start shows up here with its recipe. When you end it you can rate it, add a note and a photo.")
                 .font(.system(size: 14))
                 .foregroundStyle(Color.muted)
                 .multilineTextAlignment(.center)
@@ -459,7 +461,11 @@ private struct JournalRow: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color.muted)
                     Spacer(minLength: 0)
-                    RatingMarks(rating: entry.rating, size: 11)
+                    if let label = entry.statusLabel {
+                        StatusBadge(text: label, live: entry.status == .baking)
+                    } else {
+                        RatingMarks(rating: entry.rating, size: 11)
+                    }
                 }
                 Text(entry.summary)
                     .font(.system(size: 16, weight: .semibold))
@@ -548,11 +554,15 @@ struct BakeDetailView: View {
                     Text(entry.summary)
                         .font(.system(size: 28, weight: .semibold, design: .serif))
                         .foregroundStyle(Color.ink)
-                    HStack(spacing: 10) {
-                        RatingMarks(rating: entry.rating, size: 20)
-                        Text(entry.ratingWord ?? "Not rated")
-                            .font(.system(size: 15, weight: .semibold, design: .serif))
-                            .foregroundStyle(entry.rating == nil ? Color.muted : Color.cobalt)
+                    if let label = entry.statusLabel {
+                        StatusBadge(text: label, live: entry.status == .baking)
+                    } else {
+                        HStack(spacing: 10) {
+                            RatingMarks(rating: entry.rating, size: 20)
+                            Text(entry.ratingWord ?? "Not rated")
+                                .font(.system(size: 15, weight: .semibold, design: .serif))
+                                .foregroundStyle(entry.rating == nil ? Color.muted : Color.cobalt)
+                        }
                     }
                 }
 
@@ -571,6 +581,18 @@ struct BakeDetailView: View {
                 }
 
                 VStack(spacing: 0) {
+                    if let started = entry.startedAt {
+                        number("Mixed", started.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))
+                        Divider()
+                    }
+                    if let age = entry.doughAge {
+                        number("Dough age at bake", age)
+                        Divider()
+                    }
+                    number("Pizzas", "\(entry.settings.count) × \(Int(entry.settings.diameterCm)) cm")
+                    Divider()
+                    number("Crust", entry.settings.glutenFree ? "Gluten-free" : entry.settings.thickness.rawValue)
+                    Divider()
                     number("Dough ball", "\(Int(result.ballWeight)) g")
                     Divider()
                     number("Hydration", DoughCalculator.fmtPct(result.hydration))
@@ -584,6 +606,19 @@ struct BakeDetailView: View {
                 .padding(.horizontal, 16)
                 .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.surface))
 
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Ingredients")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.muted)
+                        .padding(.top, 12)
+                    ForEach(Array(result.ingredients.enumerated()), id: \.element.id) { i, item in
+                        if i > 0 { Divider() }
+                        number(item.name, "\(DoughCalculator.fmtGrams(item.grams)) · \(DoughCalculator.fmtPct(item.bakersPercent))")
+                    }
+                }
+                .padding(.horizontal, 16)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.surface))
+
                 VStack(spacing: 10) {
                     Button { makeAgain(entry.settings) } label: {
                         Label("Make again", systemImage: "arrow.counterclockwise")
@@ -593,9 +628,11 @@ struct BakeDetailView: View {
                             .background(Capsule().fill(Color.cobalt))
                     }
                     .accessibilityHint("Loads these settings into the calculator")
-                    Button("Delete bake", role: .destructive) { confirmDelete = true }
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    if entry.status != .baking {
+                        Button("Delete bake", role: .destructive) { confirmDelete = true }
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
                 }
             }
             .padding(.horizontal, 20)
@@ -664,5 +701,20 @@ struct EditBakeSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.bg)
+    }
+}
+
+/// "In progress" (jade) or "Not baked" (muted) on a journal entry.
+struct StatusBadge: View {
+    let text: String
+    let live: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(live ? Color.jade : Color.muted)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill((live ? Color.jade : Color.muted).opacity(0.12)))
     }
 }

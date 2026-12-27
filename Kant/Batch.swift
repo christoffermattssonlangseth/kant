@@ -14,6 +14,8 @@ struct Batch: Codable, Equatable {
     var alertsScheduled = false
     var checkedIngredients: Set<String> = []
     var completedSteps: Set<String> = []
+    /// Its entry in the bake journal, written at "Start batch".
+    var entryID: UUID? = nil
 
     var steps: [MethodStepModel] { DoughCalculator.instructions(settings) }
     var doneCount: Int { steps.filter { completedSteps.contains($0.id) }.count }
@@ -211,7 +213,7 @@ struct BakePlan: Equatable {
 /// The live batch and the bake journal, kept as one JSON value in UserDefaults (photos are files, see `PhotoStore`).
 @Observable
 final class BatchStore {
-    private struct Saved: Codable {
+    struct Saved: Codable {
         var batch: Batch?
         var journal: [BakeEntry] = []
         /// True when the journal was built from an older version's single `lastBake`.
@@ -246,8 +248,8 @@ final class BatchStore {
     private(set) var batch: Batch?
     /// Finished bakes, newest first.
     private(set) var journal: [BakeEntry] = []
-    /// The newest journal entry.
-    var lastBake: BakeEntry? { journal.first }
+    /// The newest journal entry that is not the batch in progress.
+    var lastBake: BakeEntry? { journal.first { $0.status != .baking } }
 
     @ObservationIgnored let photos: PhotoStore
     @ObservationIgnored private let defaults: UserDefaults
@@ -261,16 +263,30 @@ final class BatchStore {
            let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             batch = saved.batch
             journal = Self.sorted(saved.journal)
-            if saved.migrated { save() }
+            let linked = linkLiveBatch()
+            if saved.migrated || linked { save() }
         }
+    }
+
+    /// Makes sure a live batch has its journal entry (batches started before the journal kept every bake).
+    private func linkLiveBatch() -> Bool {
+        guard let b = batch, b.entryID.flatMap(self.entry) == nil else { return false }
+        let new = BakeEntry(date: b.startedAt, settings: b.settings, startedAt: b.startedAt, status: .baking)
+        journal = Self.sorted(journal + [new])
+        batch?.entryID = new.id
+        return true
     }
 
     private static func sorted(_ entries: [BakeEntry]) -> [BakeEntry] {
         entries.sorted { $0.date > $1.date }
     }
 
+    /// Starts a batch and writes it to the journal straight away, so every bake's recipe is kept.
     func start(_ settings: DoughSettings, now: Date = Date()) {
-        batch = Batch(settings: settings, startedAt: now)
+        if batch != nil { end(keep: false, now: now) }
+        let new = BakeEntry(date: now, settings: settings, startedAt: now, status: .baking)
+        journal = Self.sorted(journal + [new])
+        batch = Batch(settings: settings, startedAt: now, entryID: new.id)
         save()
     }
 
@@ -300,17 +316,25 @@ final class BatchStore {
         save()
     }
 
-    /// Ends the live batch. With `keep`, it is written to the journal and the new entry is returned.
+    /// Ends the live batch. Its journal entry stays either way: with `keep` it is a finished bake with
+    /// the review, without it is marked "Not baked" (the recipe is still remembered).
     @discardableResult
     func end(note: String = "", rating: Int? = nil, tags: [String] = [], photo: String? = nil,
              keep: Bool, now: Date = Date()) -> BakeEntry? {
         guard let batch else { return nil }
-        var entry: BakeEntry?
+        var entry = batch.entryID.flatMap(self.entry)
+            ?? BakeEntry(date: now, settings: batch.settings, startedAt: batch.startedAt)
+        entry.date = now
+        entry.settings = batch.settings
+        entry.startedAt = entry.startedAt ?? batch.startedAt
+        entry.status = keep ? .baked : .notBaked
         if keep {
-            let new = BakeEntry(date: now, settings: batch.settings, rating: rating, note: note, tags: tags, photo: photo)
-            journal = Self.sorted(journal + [new])
-            entry = new
+            entry.rating = BakeEntry.validRating(rating)
+            entry.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            entry.tags = tags
+            if let photo { entry.photo = photo }
         }
+        journal = Self.sorted(journal.filter { $0.id != entry.id } + [entry])
         self.batch = nil
         save()
         return entry
@@ -353,8 +377,9 @@ final class BatchStore {
         update(entry)
     }
 
+    /// The live batch's entry cannot be deleted; end the batch first.
     func delete(_ id: UUID) {
-        guard let i = journal.firstIndex(where: { $0.id == id }) else { return }
+        guard batch?.entryID != id, let i = journal.firstIndex(where: { $0.id == id }) else { return }
         if let photo = journal[i].photo { photos.delete(photo) }
         journal.remove(at: i)
         save()

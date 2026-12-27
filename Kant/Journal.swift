@@ -11,9 +11,16 @@ struct BakeEntry: Codable, Equatable, Identifiable {
     static let ratingRange = 1...5
     static let ratingWords = ["Poor", "Okay", "Good", "Great", "Perfect"]
 
+    /// Where the bake is: every batch is in the journal from "Start batch" on.
+    enum Status: String, Codable { case baking, baked, notBaked }
+
     var id = UUID()
+    /// When it was baked (or stopped); while baking, when the batch was started.
     var date: Date
     var settings: DoughSettings
+    /// When the dough was mixed ("Start batch"); nil for entries from older versions.
+    var startedAt: Date? = nil
+    var status: Status = .baked
     /// 1–5, or nil when not rated.
     var rating: Int? = nil
     var note = ""
@@ -21,18 +28,20 @@ struct BakeEntry: Codable, Equatable, Identifiable {
     /// File name of the photo in the photo store, if any.
     var photo: String? = nil
 
-    init(id: UUID = UUID(), date: Date, settings: DoughSettings, rating: Int? = nil,
-         note: String = "", tags: [String] = [], photo: String? = nil) {
+    init(id: UUID = UUID(), date: Date, settings: DoughSettings, startedAt: Date? = nil, status: Status = .baked,
+         rating: Int? = nil, note: String = "", tags: [String] = [], photo: String? = nil) {
         self.id = id
         self.date = date
         self.settings = settings
+        self.startedAt = startedAt
+        self.status = status
         self.rating = Self.validRating(rating)
         self.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         self.tags = tags
         self.photo = photo
     }
 
-    private enum CodingKeys: String, CodingKey { case id, date, settings, rating, note, tags, photo }
+    private enum CodingKeys: String, CodingKey { case id, date, settings, startedAt, status, rating, note, tags, photo }
 
     /// Tolerant decoding: only the date is required, so entries survive fields being added or dropped.
     init(from decoder: Decoder) throws {
@@ -40,6 +49,8 @@ struct BakeEntry: Codable, Equatable, Identifiable {
         id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
         date = try c.decode(Date.self, forKey: .date)
         settings = (try? c.decodeIfPresent(DoughSettings.self, forKey: .settings)) ?? DoughSettings()
+        startedAt = try? c.decodeIfPresent(Date.self, forKey: .startedAt)
+        status = (try? c.decodeIfPresent(Status.self, forKey: .status)) ?? .baked
         rating = Self.validRating(try? c.decodeIfPresent(Int.self, forKey: .rating))
         note = (try? c.decodeIfPresent(String.self, forKey: .note)) ?? ""
         tags = (try? c.decodeIfPresent([String].self, forKey: .tags)) ?? []
@@ -61,6 +72,24 @@ struct BakeEntry: Codable, Equatable, Identifiable {
     }
 
     var ratingWord: String? { rating.map { Self.ratingWords[$0 - 1] } }
+
+    /// "In progress" / "Not baked"; nil for a finished bake.
+    var statusLabel: String? {
+        switch status {
+        case .baking: "In progress"
+        case .notBaked: "Not baked"
+        case .baked: nil
+        }
+    }
+
+    /// Mixing to baking, e.g. "3 days 2 h"; nil without a start time.
+    var doughAge: String? {
+        guard let startedAt, status == .baked, date > startedAt else { return nil }
+        let hours = Int((date.timeIntervalSince(startedAt) / 3600).rounded())
+        let d = hours / 24, h = hours % 24
+        if d == 0 { return "\(h) h" }
+        return h == 0 ? (d == 1 ? "1 day" : "\(d) days") : "\(d) day\(d == 1 ? "" : "s") \(h) h"
+    }
 }
 
 extension DoughSettings {
