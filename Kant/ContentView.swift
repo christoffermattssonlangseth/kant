@@ -123,6 +123,21 @@ struct ContentView: View {
                     withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }
                 }, showEnd: $showEndBatch)
             }
+            #if DEBUG
+            .task {
+                guard let scene = Demo.scene else { return }
+                Demo.seed(store, timers: timers)
+                try? await Task.sleep(for: .milliseconds(600))
+                switch scene {
+                case "journal": showJournal = true
+                case "settings": showSettings = true
+                case "method":
+                    methodOpen = true
+                    if let id = Demo.fridgeStepID { proxy.scrollTo(id, anchor: .center) }
+                default: break
+                }
+            }
+            #endif
         }
         .animation(.snappy, value: store.batch == nil)
         .keepAwake(during: timers)
