@@ -2,13 +2,13 @@ import XCTest
 @testable import Kant
 
 final class OvenRecipeTests: XCTestCase {
-    func testSwedishDefaultsFitTheOwnersTub() {
+    func testSwedishDefaults() {
         let settings = DoughSettings()
         XCTAssertEqual(settings.diameterCm, 36)
         XCTAssertEqual(settings.yeast, .fresh)
         XCTAssertEqual(settings.oven, .home)
         XCTAssertNil(settings.hydrationOverride)
-        XCTAssertTrue(DoughCalculator.fits(settings, tubLitres: 0.75))
+        XCTAssertTrue(DoughCalculator.fits(settings, tubLitres: 1.0))
 
         let result = DoughCalculator.calculate(settings)
         XCTAssertEqual(result.ingredients.first?.note, "Vetemjöl special / tipo 00, 12–14 % protein")

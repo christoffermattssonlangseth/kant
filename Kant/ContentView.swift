@@ -21,6 +21,7 @@ struct ContentView: View {
     @AppStorage("tubLitres") private var tubLitres: Double = 0.75
     @AppStorage("oven") private var oven: Oven = .home
     @AppStorage("hydrationOverride") private var hydrationOverrideValue = 0.0
+    @AppStorage("yeastScale") private var yeastScaleValue = 0.0
     @AppStorage("ovenMaxC") private var ovenMaxC = 0
     @State private var showSettings = false
 
@@ -50,6 +51,7 @@ struct ContentView: View {
             yeast: YeastType(rawValue: yeastRaw) ?? DoughSettings.defaultYeast,
             oven: oven,
             hydrationOverride: hydrationOverrideValue == 0 ? nil : hydrationOverrideValue,
+            yeastScale: yeastScaleValue == 0 ? nil : yeastScaleValue,
             ovenMaxC: ovenMaxC == 0 ? nil : ovenMaxC
         )
     }
@@ -94,6 +96,7 @@ struct ContentView: View {
         yeastRaw = s.yeast.rawValue
         oven = s.oven
         hydrationOverrideValue = s.hydrationOverride ?? 0
+        yeastScaleValue = s.yeastScale ?? 0
         ovenMaxC = s.ovenMaxC ?? 0
     }
 
@@ -248,7 +251,7 @@ struct ContentView: View {
 
     private var kitchenSummary: String {
         let s = settings
-        return "\(s.oven == .home ? "Home" : "Pizza oven") \(s.ovenC)° · \(s.yeast.rawValue) yeast · \(DoughCalculator.fmtPct(DoughCalculator.formula(for: s).water)) · \(DoughCalculator.fmtLitres(tubLitres)) tubs"
+        return "\(s.oven == .home ? "Home" : "Pizza oven") \(s.ovenC)° · \(s.yeast.rawValue) yeast\(s.yeastScale.map { " \(Int(($0 * 100).rounded())) %" } ?? "") · \(DoughCalculator.fmtPct(DoughCalculator.formula(for: s).water)) · \(DoughCalculator.fmtLitres(tubLitres)) tubs"
     }
 
     private func tubLimitMarker(_ diameter: Int) -> some View {
@@ -734,7 +737,7 @@ private struct ContainerTipCard: View {
     }
 }
 
-/// Side view of a tub: jade dough at its starting level, dashed line where it will rise to (2×).
+/// Side view of a tub: jade dough at its starting level, dashed line where it will rise to (`DoughCalculator.tubGrowth`).
 private struct TubDrawing: View {
     /// Dough volume / tub volume, before rising.
     let fill: Double
@@ -751,7 +754,7 @@ private struct TubDrawing: View {
                     .frame(width: w - 6, height: max(4, tubH * min(1, fill)))
                     .padding(.bottom, 3)
                 // risen level
-                let risen = tubH * min(1.15, fill * 2)
+                let risen = tubH * min(1.15, fill * DoughCalculator.tubGrowth)
                 Path { p in
                     p.move(to: CGPoint(x: 4, y: h - risen))
                     p.addLine(to: CGPoint(x: w - 4, y: h - risen))

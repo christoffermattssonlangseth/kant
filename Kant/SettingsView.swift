@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage("yeast") private var yeastRaw = DoughSettings.defaultYeast.rawValue
     @AppStorage("tubLitres") private var tubLitres: Double = 0.75
     @AppStorage("hydrationOverride") private var hydrationOverrideValue = 0.0
+    @AppStorage("yeastScale") private var yeastScaleValue = 0.0
     @Environment(\.dismiss) private var dismiss
 
     private var ovenC: Int { ovenMaxC == 0 ? oven.defaultMaxC : ovenMaxC }
@@ -18,6 +19,16 @@ struct SettingsView: View {
         var s = settings
         s.hydrationOverride = hydrationOverrideValue == 0 ? nil : hydrationOverrideValue
         return DoughCalculator.formula(for: s).water
+    }
+
+    private var yeastScale: Double { yeastScaleValue == 0 ? 1 : yeastScaleValue }
+
+    /// The yeast's baker's % with the current scale, in the chosen yeast type.
+    private var yeastPercent: Double {
+        var s = settings
+        s.yeast = YeastType(rawValue: yeastRaw) ?? s.yeast
+        s.yeastScale = yeastScaleValue == 0 ? nil : yeastScaleValue
+        return DoughCalculator.formula(for: s).yeast * s.yeast.factor
     }
 
     var body: some View {
@@ -44,9 +55,14 @@ struct SettingsView: View {
                          : "Bake time at \(ovenC) °C: \(Int(w.lowerBound))–\(Int(w.upperBound)) s. A pizza oven also drops the sugar and most of the oil.")
                 }
 
-                Section("Dough") {
+                Section {
                     Picker("Yeast", selection: $yeastRaw) {
                         ForEach(YeastType.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                    }
+                    Stepper(value: Binding(get: { yeastScale },
+                                           set: { yeastScaleValue = abs($0 - 1) < 0.001 ? 0 : ($0 * 10).rounded() / 10 }),
+                            in: DoughSettings.yeastScaleRange, step: DoughSettings.yeastScaleIncrement) {
+                        LabeledContent("Yeast amount", value: "\(Int((yeastScale * 100).rounded())) %")
                     }
                     if settings.glutenFree {
                         LabeledContent("Hydration", value: DoughCalculator.fmtPct(hydration))
@@ -61,6 +77,10 @@ struct SettingsView: View {
                             }
                         }
                     }
+                } header: {
+                    Text("Dough")
+                } footer: {
+                    Text("Yeast: \(DoughCalculator.fmtPct(yeastPercent)) of the flour (\(Int((yeastScale * 100).rounded())) % of the recipe's amount). Use less if the dough rises too much in your fridge or for a longer ferment.")
                 }
 
                 Section {

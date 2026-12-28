@@ -26,17 +26,17 @@ final class DoughTests: XCTestCase {
 }
 
 final class ContainerTipTests: XCTestCase {
-    func testRegular40cmNeedsOneLitre() {
-        // 465 g ball → ~443 ml → ×2 ≈ 0.89 L → rounded up to 1 L
+    func testRegular40cmNeedsOneAndAQuarterLitre() {
+        // 465 g ball → ~443 ml → ×2.5 ≈ 1.11 L → rounded up to 1.25 L
         let tip = DoughCalculator.containerTip(DoughSettings(diameterCm: 40))
-        XCTAssertEqual(tip.litresPerBall, 1.0)
+        XCTAssertEqual(tip.litresPerBall, 1.25)
         XCTAssertEqual(tip.boxSpacingCm, 15)
     }
 
-    func testThirtyCmFitsHalfLitreTub() {
-        // ~260 g ball, like a Neapolitan ball in a 0.5 L, 12 cm pizzeria tub
+    func testThirtyCmNeedsThreeQuarterLitreTub() {
+        // ~262 g ball → ~250 ml → ×2.5 ≈ 0.62 L → 0.75 L (home fridges run warmer than a pizzeria's)
         let tip = DoughCalculator.containerTip(DoughSettings(diameterCm: 30))
-        XCTAssertEqual(tip.litresPerBall, 0.5)
+        XCTAssertEqual(tip.litresPerBall, 0.75)
     }
 }
 
@@ -59,10 +59,12 @@ final class StepTimerTests: XCTestCase {
 }
 
 final class TubFitTests: XCTestCase {
-    func testThreeQuarterLitreTubTopsOutAt36cmRegular() {
-        XCTAssertEqual(DoughCalculator.maxDiameter(DoughSettings(), tubLitres: 0.75), 36)
-        XCTAssertTrue(DoughCalculator.fits(DoughSettings(diameterCm: 36), tubLitres: 0.75))
-        XCTAssertFalse(DoughCalculator.fits(DoughSettings(diameterCm: 37), tubLitres: 0.75))
+    func testThreeQuarterLitreTubTopsOutAt32cmRegular() {
+        // 0.75 L × 1.05 g/ml ÷ 2.5 = 315 g
+        XCTAssertEqual(DoughCalculator.maxDiameter(DoughSettings(), tubLitres: 0.75), 32)
+        XCTAssertTrue(DoughCalculator.fits(DoughSettings(diameterCm: 32), tubLitres: 0.75))
+        XCTAssertFalse(DoughCalculator.fits(DoughSettings(diameterCm: 36), tubLitres: 0.75), "the 377 g balls that outgrew the tubs")
+        XCTAssertTrue(DoughCalculator.fits(DoughSettings(diameterCm: 36), tubLitres: 1.0))
     }
 
     func testPercentFormatting() {
@@ -80,5 +82,19 @@ final class TubFitTests: XCTestCase {
         XCTAssertTrue(DoughCalculator.recipeText(DoughSettings()).contains("Tubs tight?"))
         var gf = DoughSettings(); gf.glutenFree = true
         XCTAssertTrue(DoughCalculator.instructions(gf).allSatisfy { $0.note == nil })
+    }
+
+    func testYeastAmountScalesOnlyTheYeast() {
+        let normal = DoughCalculator.calculate(DoughSettings())
+        let less = DoughCalculator.calculate(DoughSettings(yeastScale: 0.7))
+        let yeast = { (r: DoughResult) in r.ingredients.first { $0.name == "Yeast" }!.bakersPercent }
+        XCTAssertEqual(yeast(normal), 1.0, accuracy: 0.0001)  // fresh: 0.4 % active dry × 2.5
+        XCTAssertEqual(yeast(less), 0.7, accuracy: 0.0001)
+        XCTAssertEqual(less.hydration, normal.hydration)
+        XCTAssertEqual(less.ballWeight, normal.ballWeight)
+        // Out-of-range values are clamped, and old saved settings without the field decode to the recipe's amount.
+        XCTAssertEqual(yeast(DoughCalculator.calculate(DoughSettings(yeastScale: 0.1))), 0.4, accuracy: 0.0001)
+        let old = try! JSONDecoder().decode(DoughSettings.self, from: Data(#"{"diameterCm":36}"#.utf8))
+        XCTAssertNil(old.yeastScale)
     }
 }

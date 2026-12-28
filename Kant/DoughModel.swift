@@ -78,6 +78,9 @@ struct DoughSettings: Equatable, Codable {
     static let defaultYeast = YeastType.fresh
     static let hydrationRange = 55.0...70.0
     static let hydrationIncrement = 0.5
+    /// Yeast as a share of the recipe's amount: less for a warm fridge or a long ferment.
+    static let yeastScaleRange = 0.4...1.5
+    static let yeastScaleIncrement = 0.1
 
     var diameterCm: Double = DoughSettings.defaultDiameterCm
     var count: Int = 6
@@ -86,21 +89,24 @@ struct DoughSettings: Equatable, Codable {
     var yeast: YeastType = DoughSettings.defaultYeast
     var oven: Oven = .home
     var hydrationOverride: Double? = nil
+    /// Share of the recipe's yeast, e.g. 0.7; nil means the recipe's own amount.
+    var yeastScale: Double? = nil
     /// The oven's maximum temperature in °C; nil means the oven's default.
     var ovenMaxC: Int? = nil
 
     var ovenC: Int { ovenMaxC ?? oven.defaultMaxC }
 
     private enum CodingKeys: String, CodingKey {
-        case diameterCm, count, thickness, glutenFree, yeast, oven, hydrationOverride, ovenMaxC
+        case diameterCm, count, thickness, glutenFree, yeast, oven, hydrationOverride, yeastScale, ovenMaxC
     }
 
     init(diameterCm: Double = DoughSettings.defaultDiameterCm, count: Int = 6, thickness: Thickness = .regular,
          glutenFree: Bool = false, yeast: YeastType = DoughSettings.defaultYeast, oven: Oven = .home,
-         hydrationOverride: Double? = nil, ovenMaxC: Int? = nil) {
+         hydrationOverride: Double? = nil, yeastScale: Double? = nil, ovenMaxC: Int? = nil) {
         self.diameterCm = diameterCm; self.count = count; self.thickness = thickness
         self.glutenFree = glutenFree; self.yeast = yeast; self.oven = oven
         self.hydrationOverride = hydrationOverride
+        self.yeastScale = yeastScale
         self.ovenMaxC = ovenMaxC
     }
 
@@ -115,6 +121,7 @@ struct DoughSettings: Equatable, Codable {
         yeast = try c.decodeIfPresent(YeastType.self, forKey: .yeast) ?? d.yeast
         oven = try c.decodeIfPresent(Oven.self, forKey: .oven) ?? d.oven
         hydrationOverride = try c.decodeIfPresent(Double.self, forKey: .hydrationOverride)
+        yeastScale = try? c.decodeIfPresent(Double.self, forKey: .yeastScale)
         ovenMaxC = try c.decodeIfPresent(Int.self, forKey: .ovenMaxC)
     }
 }
@@ -195,6 +202,9 @@ enum DoughCalculator {
         if s.oven == .pizza {
             f.sugar = 0
             f.oil = 1
+        }
+        if let scale = s.yeastScale {
+            f.yeast *= min(max(scale, DoughSettings.yeastScaleRange.lowerBound), DoughSettings.yeastScaleRange.upperBound)
         }
         return f
     }
@@ -284,20 +294,23 @@ enum DoughCalculator {
         }
     }
 
-    /// Dough is about 1.05 g/ml; a wide lidded tub needs ~2× its volume (pizzeria practice: a 250 g ball in a 0.5 L, 12 cm tub).
+    /// Dough is about 1.05 g/ml. A wide lidded tub needs ~2.5× its volume: pizzerias get by with 2× (a 250 g
+    /// ball in a 0.5 L tub), but a home fridge runs warmer and the balls can sit in the tubs while they warm up.
+    static let tubGrowth = 2.5
+
     static func containerTip(_ s: DoughSettings) -> ContainerTip {
         let ball = calculate(s).ballWeight
-        let growth = 2.0
+        let growth = tubGrowth
         let litres = max(0.5, (ball / 1.05 * growth / 1000 * 4).rounded(.up) / 4) // nearest 0.25 L up
         let spacing = Int((15 * (ball / 465).squareRoot()).rounded())
         return ContainerTip(litresPerBall: litres, boxSpacingCm: max(10, spacing), boxHeightCm: ball > 350 ? 8 : 6)
     }
 
-    // MARK: Tub fit (same 2× headroom rule as containerTip)
+    // MARK: Tub fit (same headroom rule as containerTip)
 
     static let tubSizes: [Double] = [0.5, 0.75, 1.0, 1.5]
 
-    static func maxBallGrams(tubLitres: Double) -> Double { tubLitres * 1000 * 1.05 / 2 }
+    static func maxBallGrams(tubLitres: Double) -> Double { tubLitres * 1000 * 1.05 / tubGrowth }
 
     static func fits(_ s: DoughSettings, tubLitres: Double) -> Bool {
         calculate(s).ballWeight <= maxBallGrams(tubLitres: tubLitres)

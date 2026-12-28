@@ -599,7 +599,7 @@ struct BakeDetailView: View {
                     Divider()
                     number("Oven", "\(entry.settings.oven.rawValue), \(entry.settings.ovenC) °C")
                     Divider()
-                    number("Yeast", entry.settings.yeast.rawValue)
+                    number("Yeast", entry.settings.yeast.rawValue + (entry.settings.yeastScale.map { ", \(Int(($0 * 100).rounded())) % of recipe" } ?? ""))
                     Divider()
                     number("Total dough", "\(Int(result.totalDough)) g")
                 }
