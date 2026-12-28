@@ -39,11 +39,22 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+  KantUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [KantUITests]
+    dependencies:
+      - target: Kant
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Kant
 schemes:
   Kant:
     build:
       targets:
         Kant: all
         KantTests: [test]
+        KantUITests: [test]
     test:
-      targets: [KantTests]
+      targets: [KantTests, KantUITests]

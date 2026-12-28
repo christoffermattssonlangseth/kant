@@ -1,5 +1,5 @@
 #if DEBUG
-import Foundation
+import UIKit
 
 /// Debug builds only: `-demo <scene>` fills an empty store with sample bakes and a batch in the
 /// fridge, for App Store screenshots. Scenes: home, method, journal, settings.
@@ -30,9 +30,14 @@ enum Demo {
             (6, DoughSettings(diameterCm: 36, count: 6), 5, ["Perfect crust", "Great rise"],
              "Best one yet. Steel on the top rack, six minutes, leopard spots everywhere."),
         ]
+        // `-demoPhoto`: give the bakes a photo (a plain block), for UI tests of the edit form.
+        let withPhoto = ProcessInfo.processInfo.arguments.contains("-demoPhoto")
         for b in bakes {
             store.start(b.settings, now: ago(b.days + 3))
-            store.end(note: b.note, rating: b.rating, tags: b.tags, keep: true, now: ago(b.days))
+            let photo = withPhoto ? store.photos.save(UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 900)).image { ctx in
+                UIColor.systemOrange.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 1200, height: 900))
+            }) : nil
+            store.end(note: b.note, rating: b.rating, tags: b.tags, photo: photo, keep: true, now: ago(b.days))
         }
 
         // A batch on its second day in the fridge, pizza tomorrow at 19:00 (not on the home shot).

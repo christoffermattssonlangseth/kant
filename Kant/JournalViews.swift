@@ -154,6 +154,7 @@ struct BakeReviewForm: View {
 
     @State private var picked: PhotosPickerItem?
     @State private var loading = false
+    @FocusState private var noteFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -163,11 +164,24 @@ struct BakeReviewForm: View {
                 TextField("A note for next time (optional)", text: $draft.note, axis: .vertical)
                     .lineLimit(3...8)
                     .font(.system(size: 16))
+                    .focused($noteFocused)
                     .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.cobalt.opacity(0.18)))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.cobalt.opacity(noteFocused ? 0.6 : 0.18), lineWidth: noteFocused ? 1.5 : 1))
+                    // The whole box opens the keyboard, not only the text inside it.
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .onTapGesture { noteFocused = true }
+                    .accessibilityIdentifier("bakeNote")
             }
             section("Photo") { photoRow }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { noteFocused = false }.fontWeight(.semibold)
+            }
         }
         .onChange(of: picked) { _, item in
             guard let item else { return }
