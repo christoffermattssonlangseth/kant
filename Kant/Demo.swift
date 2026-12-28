@@ -15,7 +15,13 @@ enum Demo {
     private static var liveBatchFridgeStep: String?
 
     static func seed(_ store: BatchStore, timers: StepTimers) {
-        guard scene != nil, store.journal.isEmpty else {
+        guard let scene else { return }
+        defer {
+            if ProcessInfo.processInfo.arguments.contains("-demoPhoto") {
+                seedPortraitBake(in: store)
+            }
+        }
+        guard store.journal.isEmpty else {
             liveBatchFridgeStep = store.batch?.steps.first(where: \.isFermentation)?.id
             return
         }
@@ -30,14 +36,9 @@ enum Demo {
             (6, DoughSettings(diameterCm: 36, count: 6), 5, ["Perfect crust", "Great rise"],
              "Best one yet. Steel on the top rack, six minutes, leopard spots everywhere."),
         ]
-        // `-demoPhoto`: give the bakes a photo (a plain block), for UI tests of the edit form.
-        let withPhoto = ProcessInfo.processInfo.arguments.contains("-demoPhoto")
         for b in bakes {
             store.start(b.settings, now: ago(b.days + 3))
-            let photo = withPhoto ? store.photos.save(UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 900)).image { ctx in
-                UIColor.systemOrange.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 1200, height: 900))
-            }) : nil
-            store.end(note: b.note, rating: b.rating, tags: b.tags, photo: photo, keep: true, now: ago(b.days))
+            store.end(note: b.note, rating: b.rating, tags: b.tags, keep: true, now: ago(b.days))
         }
 
         // A batch on its second day in the fridge, pizza tomorrow at 19:00 (not on the home shot).
@@ -49,6 +50,23 @@ enum Demo {
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
         store.setEatAt(Calendar.current.date(bySettingHour: 19, minute: 0, second: 0, of: tomorrow))
         liveBatchFridgeStep = batch.steps[fridge].id
+    }
+
+    /// The edit test needs a portrait JPEG even if the simulator already has the older demo bakes.
+    private static func seedPortraitBake(in store: BatchStore) {
+        guard let id = UUID(uuidString: "4B36ED89-97EE-4DC4-AF37-CC1F195B25BB"),
+              store.entry(id) == nil else { return }
+        let size = CGSize(width: 1200, height: 1600)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.systemOrange.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        guard let photo = store.photos.save(image) else { return }
+        store.add(BakeEntry(id: id, date: .now, settings: DoughSettings(), rating: 5,
+                            note: "Portrait bake. Steel on the top rack, six minutes, leopard spots everywhere.",
+                            photo: photo))
     }
 }
 #endif

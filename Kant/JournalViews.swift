@@ -199,6 +199,8 @@ struct BakeReviewForm: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 190)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                // The cropped image can extend into the note's hit area.
+                .allowsHitTesting(false)
                 .overlay(alignment: .topTrailing) {
                     Button {
                         withAnimation(.snappy) { draft.newImage = nil; draft.photo = nil }
@@ -495,12 +497,12 @@ struct BakeDetailView: View {
     let makeAgain: (DoughSettings) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var editing = false
     @State private var confirmDelete = false
 
     var body: some View {
+        let entry = store.entry(id)
         Group {
-            if let entry = store.entry(id) {
+            if let entry {
                 content(entry)
             } else {
                 Color.bg
@@ -511,12 +513,15 @@ struct BakeDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Edit") { editing = true }.font(.system(size: 16, weight: .semibold))
-            }
-        }
-        .sheet(isPresented: $editing) {
-            if let entry = store.entry(id) {
-                EditBakeSheet(entry: entry, photos: store.photos) { draft in store.update(id, with: draft) }
+                if let entry {
+                    NavigationLink {
+                        EditBakeView(entry: entry, photos: store.photos) { draft in
+                            store.update(entry.id, with: draft)
+                        }
+                    } label: {
+                        Text("Edit").font(.system(size: 16, weight: .semibold))
+                    }
+                }
             }
         }
         .confirmationDialog("Delete this bake from the journal?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -649,7 +654,7 @@ struct BakeDetailView: View {
     }
 }
 
-struct EditBakeSheet: View {
+private struct EditBakeView: View {
     let photos: PhotoStore
     let onSave: (BakeDraft) -> Void
 
@@ -668,6 +673,7 @@ struct EditBakeSheet: View {
                 Text("Edit bake")
                     .font(.system(size: 26, weight: .semibold, design: .serif))
                     .foregroundStyle(Color.ink)
+                    .accessibilityAddTraits(.isHeader)
 
                 BakeReviewForm(draft: $draft, photos: photos)
 
@@ -691,10 +697,10 @@ struct EditBakeSheet: View {
             .padding(24)
         }
         .scrollDismissesKeyboard(.interactively)
+        .background(Color.bg.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .tint(.cobalt)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color.bg)
     }
 }
 

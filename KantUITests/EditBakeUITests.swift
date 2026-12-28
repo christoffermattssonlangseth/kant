@@ -1,12 +1,12 @@
 import XCTest
 
 final class EditBakeUITests: XCTestCase {
-    func testTypingANoteWhenEditingABake() throws {
+    func testTypingANoteWhenEditingABakeWithAPortraitPhoto() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "journal", "-demoPhoto"]
         app.launch()
 
-        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Best one yet'")).firstMatch
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Portrait bake'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "journal row")
         row.tap()
 
@@ -14,14 +14,28 @@ final class EditBakeUITests: XCTestCase {
         XCTAssertTrue(edit.waitForExistence(timeout: 5), "Edit button")
         edit.tap()
 
+        XCTAssertTrue(app.staticTexts["Edit bake"].waitForExistence(timeout: 5), "editor")
+        XCTAssertTrue(app.buttons["Choose another photo"].exists, "existing portrait photo")
+
         let note = app.descendants(matching: .any)["bakeNote"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 5), "note field")
-        // Tap the box's bottom edge, outside the text itself.
+        // Tap the edge closest to the cropped photo, outside the note text.
         note.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.92)).tap()
-        sleep(1)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "keyboard appears")
-        note.typeText(" Extra words.")
-        let value = (note.value as? String) ?? ""
-        XCTAssertTrue(value.contains("Extra words"), "note value was: \(value)")
+
+        let words = "Extra words \(UUID().uuidString.prefix(8))."
+        note.typeText(" \(words)")
+        let value = try XCTUnwrap(note.value as? String)
+        XCTAssertTrue(value.contains(words), "note value was: \(value)")
+
+        let save = app.buttons["Save"]
+        if !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(save.isHittable, "Save button")
+        save.tap()
+
+        XCTAssertTrue(edit.waitForExistence(timeout: 5), "returned to bake detail")
+        edit.tap()
+        XCTAssertTrue(note.waitForExistence(timeout: 5), "reopened note field")
+        XCTAssertTrue((note.value as? String)?.contains(words) == true, "saved note survives reopening")
     }
 }
