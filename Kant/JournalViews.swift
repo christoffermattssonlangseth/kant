@@ -126,28 +126,9 @@ struct TagChip: View {
 }
 
 /// The quick tags, plus any tags the entry already carries that are no longer in the list.
-struct TagPicker: View {
-    @Binding var draft: BakeDraft
-
-    var body: some View {
-        let all = BakeEntry.quickTags + draft.tags.filter { !BakeEntry.quickTags.contains($0) }
-        FlowLayout(spacing: 8) {
-            ForEach(all, id: \.self) { tag in
-                let on = draft.tags.contains(tag)
-                Button { withAnimation(.snappy) { draft.toggle(tag) } } label: {
-                    TagChip(text: tag, selected: on)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .sensoryFeedback(.selection, trigger: draft.tags)
-    }
-}
-
 // MARK: - Review form
 
-/// Rating, tags, note and photo: shared by "End batch" and editing a journal entry.
+/// Rating, note and photo: shared by "End batch" and editing a journal entry. (Tags from older bakes are kept and shown.)
 struct BakeReviewForm: View {
     @Binding var draft: BakeDraft
     var photos: PhotoStore = .shared
@@ -159,7 +140,6 @@ struct BakeReviewForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             section("Rating") { RatingPicker(rating: $draft.rating) }
-            section("What happened") { TagPicker(draft: $draft) }
             section("Note") {
                 TextField("A note for next time (optional)", text: $draft.note, axis: .vertical)
                     .lineLimit(3...8)

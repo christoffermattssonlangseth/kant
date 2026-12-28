@@ -26,7 +26,7 @@ FITS YOUR TUBS
 Tell Kant what size dough containers you use, and it shows whether the balls will fit after they rise.
 
 A JOURNAL OF EVERY BAKE
-Every batch is saved with its recipe. Rate it, tag it ("Great rise", "Burnt bottom"), add a note and a photo, and make it again with one tap.
+Every batch is saved with its recipe. Rate it, add a note and a photo, and make it again with one tap.
 
 YOUR KITCHEN
 Home oven or pizza oven, its top temperature, fresh, dry or instant yeast, your hydration, gluten-free dough.

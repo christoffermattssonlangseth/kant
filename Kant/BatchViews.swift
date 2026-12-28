@@ -421,7 +421,7 @@ struct PlanConfirmSheet: View {
     }
 }
 
-/// End batch: "How did it go?" (rating, tags, note, photo), or stop without baking. Both keep the journal entry.
+/// End batch: "How did it go?" (rating, note, photo), or stop without baking. Both keep the journal entry.
 struct EndBatchSheet: View {
     /// The filled-in form, or nil to stop without baking.
     let onEnd: (BakeDraft?) -> Void
