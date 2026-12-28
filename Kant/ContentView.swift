@@ -685,7 +685,7 @@ private struct ContainerTipCard: View {
         let tub = DoughCalculator.fmtLitres(fit.tubLitres)
 
         HStack(alignment: .top, spacing: 14) {
-            TubDrawing(fill: ball / 1.05 / (fit.tubLitres * 1000), overflow: !fits)
+            TubDrawing(fill: ball / 1.05 / (fit.tubLitres * 1000), growth: DoughCalculator.tubGrowth(fit.settings), overflow: !fits)
                 .frame(width: 46, height: 52)
 
             VStack(alignment: .leading, spacing: 6) {
@@ -737,10 +737,12 @@ private struct ContainerTipCard: View {
     }
 }
 
-/// Side view of a tub: jade dough at its starting level, dashed line where it will rise to (`DoughCalculator.tubGrowth`).
+/// Side view of a tub: jade dough at its starting level, dashed line where it will rise to (`DoughCalculator.tubGrowth(_:)`).
 private struct TubDrawing: View {
     /// Dough volume / tub volume, before rising.
     let fill: Double
+    /// How many times the ball's volume it will rise to.
+    let growth: Double
     let overflow: Bool
 
     var body: some View {
@@ -754,7 +756,7 @@ private struct TubDrawing: View {
                     .frame(width: w - 6, height: max(4, tubH * min(1, fill)))
                     .padding(.bottom, 3)
                 // risen level
-                let risen = tubH * min(1.15, fill * DoughCalculator.tubGrowth)
+                let risen = tubH * min(1.15, fill * growth)
                 Path { p in
                     p.move(to: CGPoint(x: 4, y: h - risen))
                     p.addLine(to: CGPoint(x: w - 4, y: h - risen))

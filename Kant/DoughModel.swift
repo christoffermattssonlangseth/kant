@@ -172,7 +172,7 @@ struct MethodStepModel: Identifiable, Equatable {
 
 enum DoughCalculator {
     /// The balls rise most once they warm up, so tubs that held them in the fridge can overflow.
-    static let roomRestNote = "Tubs tight? Rest the balls on a lightly floured tray, spaced apart and covered, instead."
+    static let roomRestNote = "Tubs tight? Rest the balls on a well-floured tray (not parchment, it sticks), spaced apart and covered."
 
     /// Extra dough to cover what sticks to the bowl and hands.
     static let lossFactor = 1.0075
@@ -294,13 +294,19 @@ enum DoughCalculator {
         }
     }
 
-    /// Dough is about 1.05 g/ml. A wide lidded tub needs ~2.5× its volume: pizzerias get by with 2× (a 250 g
-    /// ball in a 0.5 L tub), but a home fridge runs warmer and the balls can sit in the tubs while they warm up.
+    /// Dough is about 1.05 g/ml. At the recipe's full yeast a lidded tub needs ~2.5× the ball's volume: pizzerias
+    /// get by with 2× (a 250 g ball in a 0.5 L tub), but a home fridge runs warmer. Less yeast rises less, so the
+    /// headroom follows the yeast amount: 1 + 1.5 × scale (2.5× at 100 %, about 2× at 70 %).
     static let tubGrowth = 2.5
+
+    static func tubGrowth(_ s: DoughSettings) -> Double {
+        let scale = min(max(s.yeastScale ?? 1, DoughSettings.yeastScaleRange.lowerBound), DoughSettings.yeastScaleRange.upperBound)
+        return 1 + (tubGrowth - 1) * scale
+    }
 
     static func containerTip(_ s: DoughSettings) -> ContainerTip {
         let ball = calculate(s).ballWeight
-        let growth = tubGrowth
+        let growth = tubGrowth(s)
         let litres = max(0.5, (ball / 1.05 * growth / 1000 * 4).rounded(.up) / 4) // nearest 0.25 L up
         let spacing = Int((15 * (ball / 465).squareRoot()).rounded())
         return ContainerTip(litresPerBall: litres, boxSpacingCm: max(10, spacing), boxHeightCm: ball > 350 ? 8 : 6)
@@ -310,10 +316,10 @@ enum DoughCalculator {
 
     static let tubSizes: [Double] = [0.5, 0.75, 1.0, 1.5]
 
-    static func maxBallGrams(tubLitres: Double) -> Double { tubLitres * 1000 * 1.05 / tubGrowth }
+    static func maxBallGrams(tubLitres: Double, growth: Double = tubGrowth) -> Double { tubLitres * 1000 * 1.05 / growth }
 
     static func fits(_ s: DoughSettings, tubLitres: Double) -> Bool {
-        calculate(s).ballWeight <= maxBallGrams(tubLitres: tubLitres)
+        calculate(s).ballWeight <= maxBallGrams(tubLitres: tubLitres, growth: tubGrowth(s))
     }
 
     /// Largest whole-cm pizza (25–50) whose ball fits the tub at the current thickness, or nil if even 25 cm doesn't.

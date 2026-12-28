@@ -67,6 +67,14 @@ final class TubFitTests: XCTestCase {
         XCTAssertTrue(DoughCalculator.fits(DoughSettings(diameterCm: 36), tubLitres: 1.0))
     }
 
+    func testLessYeastNeedsLessHeadroom() {
+        XCTAssertEqual(DoughCalculator.tubGrowth(DoughSettings()), 2.5, accuracy: 0.0001)
+        XCTAssertEqual(DoughCalculator.tubGrowth(DoughSettings(yeastScale: 0.7)), 2.05, accuracy: 0.0001)
+        // At 70 % yeast the 36 cm balls fit 0.75 L tubs again.
+        XCTAssertTrue(DoughCalculator.fits(DoughSettings(diameterCm: 36, yeastScale: 0.7), tubLitres: 0.75))
+        XCTAssertEqual(DoughCalculator.containerTip(DoughSettings(diameterCm: 36, yeastScale: 0.7)).litresPerBall, 0.75)
+    }
+
     func testPercentFormatting() {
         XCTAssertEqual(DoughCalculator.fmtPct(62), "62 %")
         let sep = Locale.current.decimalSeparator ?? "."
