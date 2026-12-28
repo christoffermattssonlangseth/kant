@@ -28,8 +28,11 @@ final class EditBakeUITests: XCTestCase {
         let value = try XCTUnwrap(note.value as? String)
         XCTAssertTrue(value.contains(words), "note value was: \(value)")
 
+        // Close the keyboard with the toolbar's Done, then scroll to Save.
+        let done = app.toolbars.buttons["Done"]
+        if done.exists { done.tap() }
         let save = app.buttons["Save"]
-        if !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<3 where !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(save.isHittable, "Save button")
         save.tap()
 
